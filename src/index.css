@@ -1,0 +1,607 @@
+@import "tailwindcss";
+
+:root {
+  --p: #065f46;
+  --p2: #064e3b;
+  --tint: #ecfdf5;
+  --tint2: #d1fae5;
+  --ink: #0b1f1a;
+  --mut: #5b6b66;
+  --line: #e3ebe8;
+  --bg: #f5f8f7;
+  --surface: #ffffff;
+  --amb: #b45309;
+  --ambt: #fef3c7;
+  --blu: #1e3a8a;
+  --blut: #e0e7ff;
+  --rose: #9f1239;
+  --roset: #ffe4e6;
+  --present: #047857;
+  --absent: #be123c;
+  --g-red-bg: #fde8ec;
+  --g-red-bd: #f5c2cd;
+  --g-red-tx: #9f1239;
+  --g-org-bg: #ffeedd;
+  --g-org-bd: #f8d2ac;
+  --g-org-tx: #9a3412;
+  --g-gld-bg: #fdf4cf;
+  --g-gld-bd: #f1e08c;
+  --g-gld-tx: #854d0e;
+  --g-grn-bg: #ddf5ea;
+  --g-grn-bd: #aee1c8;
+  --g-grn-tx: #065f46;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Official bilingual header used in print previews & school settings */
+.oh-sheet {
+  display: grid;
+  grid-template-columns: 1fr 200px 1fr;
+  align-items: start;
+  font-family: "Times New Roman", Times, "Liberation Serif", serif;
+  font-size: 9.6px;
+  line-height: 1.5;
+  text-align: center;
+  color: #2b2b2b;
+  gap: 8px;
+}
+
+.oh-sheet .oh-sep {
+  display: block;
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: 1px;
+  color: #333;
+  font-weight: 700;
+  margin: 1px 0;
+}
+
+.oh-sheet .oh-em {
+  text-transform: none;
+  text-decoration: underline;
+  color: #555;
+}
+
+.oh-sheet .oh-md {
+  text-transform: none;
+  padding-top: 14px;
+}
+
+.oh-sheet .oh-mo {
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--mo, #3f7f69);
+  line-height: 1.45;
+}
+
+.oh-sheet .oh-yr {
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--yr, #6b5a30);
+  letter-spacing: 0.2px;
+  margin-top: 2px;
+}
+
+/* Report Card Reference Layout (.rx) — exact A4 portrait 794x1123 px */
+.rx {
+  width: 794px;
+  min-height: 1123px;
+  background: #fff;
+  color: #222;
+  font-family: var(--font, "DejaVu Sans", Verdana, "Segoe UI", Arial, sans-serif);
+  font-size: 11.5px;
+  padding: 40px 40px 28px;
+  box-sizing: border-box;
+  position: relative;
+}
+
+.rx * {
+  box-sizing: border-box;
+}
+
+.rx .hd {
+  display: grid;
+  grid-template-columns: 1fr 214px 1fr;
+  align-items: start;
+  font-family: "Times New Roman", Times, "Liberation Serif", serif;
+  font-size: 9.6px;
+  line-height: 1.55;
+  text-align: center;
+  color: #2b2b2b;
+}
+
+.rx .hd .sep {
+  display: block;
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: 1px;
+  color: #333;
+  font-weight: 700;
+}
+
+.rx .hd .em {
+  text-transform: none;
+  text-decoration: underline;
+  color: #555;
+}
+
+.rx .hd .md {
+  text-transform: none;
+  padding-top: 22px;
+}
+
+.rx .hd .lgo {
+  width: 92px;
+  height: 72px;
+  margin: 0 auto 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rx .hd .lgo img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.rx .hd .mo {
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  font-weight: 700;
+  font-size: 11.5px;
+  color: var(--mo, #3f7f69);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.rx .hd .yr {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--yr, #6b5a30);
+  letter-spacing: 0.2px;
+}
+
+.rx h1 {
+  font-size: 19px;
+  letter-spacing: 0.3px;
+  text-align: center;
+  margin: 14px 0 1px;
+  color: var(--title, #2c3a4e);
+  font-weight: 800;
+}
+
+.rx .sub {
+  text-align: center;
+  font-size: 12px;
+  margin-bottom: 7px;
+  color: #222;
+}
+
+.rx .bn {
+  background: var(--band, #c6d9eb);
+  font-weight: 800;
+  font-size: 12.5px;
+  padding: 3px 8px;
+  color: #243247;
+  text-transform: uppercase;
+}
+
+.rx .inf {
+  display: grid;
+  grid-template-columns: 58% 42%;
+  background: #f1f5f9;
+}
+
+.rx .inf div {
+  padding: 4px 8px;
+  border-bottom: 1px solid #fff;
+  border-right: 1px solid #fff;
+  font-size: 12.5px;
+  line-height: 1.35;
+  background: var(--info, #e9eff6);
+}
+
+.rx .smm {
+  display: grid;
+  grid-template-columns: 1.1fr 1.1fr 0.9fr 1fr 1fr 1fr;
+  background: var(--sum, #bfd4e8);
+  text-align: center;
+  padding: 5px 4px 6px;
+  margin-top: 3px;
+  align-items: center;
+  color: #222;
+}
+
+.rx .smm small {
+  display: block;
+  font-size: 12px;
+  color: #222;
+}
+
+.rx .smm .avb {
+  display: inline-block;
+  background: #f4f7fa;
+  padding: 0 7px;
+  font-size: 22px;
+  font-weight: 800;
+  border-radius: 3px;
+}
+
+.rx .smm b {
+  font-size: 16px;
+}
+
+.rx .smm .big {
+  font-size: 22px;
+}
+
+.rx .smm .pill {
+  display: inline-block;
+  background: #d3dbe4;
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #333;
+}
+
+.rx table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  margin-top: 3px;
+}
+
+.rx th {
+  text-transform: none;
+  letter-spacing: 0;
+  position: static;
+  background: var(--thb, #bcd2e6);
+  color: var(--title, #2c3a4e);
+  font-weight: 800;
+  font-size: 10.5px;
+  padding: 3px 1px;
+  text-align: center;
+  vertical-align: middle;
+  line-height: 1.3;
+  border-right: 1px solid #cfe0ee;
+}
+
+.rx th small {
+  font-size: 8.5px;
+  font-weight: 800;
+  display: block;
+  line-height: 1.3;
+}
+
+.rx td {
+  border-top: 0;
+  background: var(--row, #e8f0f7);
+  text-align: center;
+  font-size: 10.3px;
+  height: var(--rh, 19px);
+  padding: 0 1px;
+  border-right: 1px solid var(--ln, #f5f9fc);
+  border-bottom: 1px solid var(--ln, #f5f9fc);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  color: #2b2b2b;
+}
+
+.rx td.l {
+  text-align: left;
+  padding-left: 6px;
+  font-size: 10.4px;
+}
+
+.rx td.b {
+  font-weight: 800;
+}
+
+.rx .r {
+  color: #c4222b;
+}
+
+.rx tr.g td {
+  background: var(--bar, #3b4a8a);
+  color: #fff;
+  height: 18px;
+  font-weight: 700;
+  text-align: left;
+  padding-left: 6px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.rx tr.g td + td {
+  text-align: right;
+  padding-right: 6px;
+  font-weight: 400;
+}
+
+.rx tr.t td {
+  background: var(--tot, #dfe9f3);
+  font-weight: 800;
+}
+
+.rx tbody tr:nth-child(even):not(.g):not(.t) td {
+  background: var(--row2, var(--row, #e8f0f7));
+}
+
+.rx .two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.rx .bn2 {
+  background: var(--band2, #c9dcec);
+  font-weight: 800;
+  font-size: 13px;
+  padding: 3px 7px;
+  color: #243247;
+  text-transform: uppercase;
+}
+
+.rx .ev {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  background: var(--info2, #e7eef5);
+}
+
+.rx .ev div {
+  padding: 3px 6px;
+  font-size: 11.5px;
+  border-bottom: 1px solid #f5f9fc;
+  border-right: 1px solid #f5f9fc;
+}
+
+.rx .ev .h {
+  font-weight: 800;
+}
+
+.rx .at {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  background: var(--info2, #e9f0f6);
+  text-align: center;
+  font-size: 10.5px;
+}
+
+.rx .at div {
+  padding: 3px 2px;
+  border-right: 1px solid #f5f9fc;
+}
+
+.rx .at b {
+  display: block;
+  font-size: 10.5px;
+}
+
+.rx .ob {
+  display: grid;
+  grid-template-columns: 1fr 1fr 82px;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.rx .ob .hh {
+  background: var(--obh, #e3ecf5);
+  font-weight: 800;
+  font-size: 13px;
+  padding: 5px 7px;
+  color: #243247;
+  text-transform: uppercase;
+  border: 1px solid #edf2f7;
+}
+
+.rx .ob .bx {
+  background: var(--obb, #f2f6fa);
+  border: 1px solid #edf2f7;
+  min-height: 40px;
+  padding: 5px 7px;
+  font-size: 11.5px;
+  white-space: pre-wrap;
+}
+
+.rx .ob .sgn {
+  white-space: nowrap;
+  background: var(--obb, #f2f6fa);
+  border: 1px solid #edf2f7;
+  border-top: 0;
+  padding: 8px 7px 9px;
+  font-size: 12px;
+}
+
+.rx .qr {
+  text-align: center;
+  font-size: 12px;
+  color: #333;
+  padding-top: 6px;
+}
+
+.rx .qr div {
+  width: 66px;
+  height: 66px;
+  margin: 0 auto 4px;
+}
+
+.rx .ft {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 12px;
+  color: #333;
+  line-height: 1.5;
+}
+
+.rxs {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #cdd8d3;
+  box-shadow: 0 4px 18px #0b1f1a1f;
+  background: #fff;
+}
+
+.rxi {
+  width: 794px;
+  transform-origin: 0 0;
+}
+
+/* Toggle modifiers on .rx */
+.rx.noev .evb,
+.rx.noat .atb {
+  display: none;
+}
+
+.rx.noev .two,
+.rx.noat .two {
+  grid-template-columns: 1fr;
+}
+
+.rx.noev.noat .two {
+  display: none;
+}
+
+.rx.noob .ob > div:not(.qr) {
+  display: none;
+}
+
+.rx.noob .ob {
+  grid-template-columns: 82px;
+  justify-content: end;
+}
+
+.rx.noob.noqr .ob {
+  display: none;
+}
+
+.rx.noqr .qr {
+  display: none;
+}
+
+.rx.noqr .ob {
+  grid-template-columns: 1fr 1fr;
+}
+
+.rx.not .cT,
+.rx.nor .cR {
+  display: none;
+}
+
+.rx.not col:nth-child(12),
+.rx.nor col:nth-child(11) {
+  display: none;
+}
+
+.rx.not col:nth-child(1) {
+  width: 326px !important;
+}
+
+.rx.nor col:nth-child(1) {
+  width: 252px !important;
+}
+
+.rx.not.nor col:nth-child(1) {
+  width: 398px !important;
+}
+
+/* Template style modifiers on .rx */
+.rx.rnd .bn,
+.rx.rnd .bn2,
+.rx.rnd .hh {
+  border-radius: 6px 6px 0 0;
+}
+
+.rx.rnd .smm {
+  border-radius: 6px;
+}
+
+.rx.rnd tr.g td:first-child {
+  border-radius: 5px 0 0 5px;
+}
+
+.rx.rnd tr.g td:last-child {
+  border-radius: 0 5px 5px 0;
+}
+
+.rx.bw td,
+.rx.bw th {
+  border: 1px solid #888;
+}
+
+.rx.bw .inf div {
+  border: 1px solid #999;
+}
+
+.rx.bw tr.g td {
+  border: 0;
+}
+
+.rx.eg h1 {
+  letter-spacing: 2px;
+  border-bottom: 1px solid var(--bar, #1f2d4d);
+  padding-bottom: 6px;
+  margin: 14px 40px 4px;
+}
+
+.rx.eg .bn,
+.rx.eg .bn2 {
+  border-bottom: 2px solid var(--bar, #1f2d4d);
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #fff !important;
+  }
+
+  .print-only-root {
+    box-shadow: none !important;
+    border: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-landscape {
+    page: landscape;
+  }
+}
+
+@page landscape {
+  size: A4 landscape;
+  margin: 10mm;
+}

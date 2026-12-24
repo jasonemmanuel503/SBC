@@ -1,0 +1,6 @@
+{
+  "name": "Savannah School Platform",
+  "description": "Multi-school management platform for Cameroon secondary schools — Phase 1 interactive UI prototype.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

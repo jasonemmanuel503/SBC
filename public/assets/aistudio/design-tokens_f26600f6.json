@@ -1,0 +1,10 @@
+{
+ "font": {"ui":"Inter","report":"DejaVu Sans / Verdana","reportHeader":"Times New Roman"},
+ "colors": {"primary":"#065f46","primaryDeep":"#064e3b","tint":"#ecfdf5","tint2":"#d1fae5","ink":"#0b1f1a","muted":"#5b6b66","line":"#e3ebe8","page":"#f5f8f7","amber":"#b45309","rose":"#9f1239","blue":"#1e3a8a",
+  "palettes":{"emerald":["#065f46","#064e3b"],"navy":["#1e3a8a","#172554"],"burgundy":["#9f1239","#4c0519"],"indigo":["#4338ca","#312e81"]}},
+ "gradeTints": {"red":{"bg":"#fde8ec","border":"#f5c2cd","text":"#9f1239"},"orange":{"bg":"#ffeedd","border":"#f8d2ac","text":"#9a3412"},"gold":{"bg":"#fdf4cf","border":"#f1e08c","text":"#854d0e"},"green":{"bg":"#ddf5ea","border":"#aee1c8","text":"#065f46"}},
+ "attendance": {"present":"#047857","absent":"#be123c"},
+ "radius": {"card":"16-18px","button":"12px","badge":"99px","markBox":"12px"},
+ "layout": {"sidebar":"236px / 68px collapsed","mobileBreakpoint":"760px","touchTarget":"44px","markBox":"84x44"},
+ "reportCard": {"page":"794x1123 px (A4 portrait, 96 dpi)","band":"#c6d9eb","groupBar":"#3b4a8a","tableHeader":"#bcd2e6","row":"#e8f0f7","fail":"#c4222b"}
+}

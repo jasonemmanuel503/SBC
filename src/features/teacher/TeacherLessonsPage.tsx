@@ -1,0 +1,266 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { LuLock, LuPencil, LuTrash2 } from 'react-icons/lu';
+import type { ClassRoom, CoveredSection, LessonLog, Subject } from '@/types/domain';
+import { directoryService } from '@/services/schoolApi';
+import { lessonService } from '@/services/academicApi';
+import { TEACHING_PERIODS } from '@/services/mock/seed';
+import { formatDateShort, isWeekday, periodsToHours, todayIso } from '@/lib/format';
+import { useAppStore } from '@/store/useAppStore';
+import { AppShell } from '@/components/layout/AppShell';
+import { Badge, Button, Card, FilterChip } from '@/components/ui/primitives';
+import { ConfirmOverlay, OptionPicker, Overlay } from '@/components/ui/Overlay';
+import { BulletTextarea, Field, SectionNotes, TextInput } from '@/components/ui/forms';
+
+export function TeacherLessonsPage() {
+  const { t } = useTranslation();
+  const { session, showToast } = useAppStore();
+  const [classes, setClasses] = useState<ClassRoom[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [lessons, setLessons] = useState<LessonLog[]>([]);
+
+  const [classId, setClassId] = useState('cls-f4s');
+  const [subjectId, setSubjectId] = useState('sub-csc');
+  const [date, setDate] = useState(todayIso());
+  const [periodCodes, setPeriodCodes] = useState<string[]>(['P1', 'P2']);
+  const [title, setTitle] = useState('');
+  const [objectives, setObjectives] = useState('');
+  const [covered, setCovered] = useState<CoveredSection[]>([
+    { id: 'new-1', subtitle: '', notes: '' },
+  ]);
+
+  const [editing, setEditing] = useState<LessonLog | null>(null);
+  const [editObj, setEditObj] = useState('');
+  const [editCov, setEditCov] = useState<CoveredSection[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<LessonLog | null>(null);
+
+  const teacherId = session?.userId === 'st-01' ? 'st-01' : 'st-01';
+
+  const load = () => {
+    void Promise.all([
+      directoryService.listClasses(),
+      directoryService.listSubjects(),
+      lessonService.listLessons(teacherId),
+    ]).then(([c, s, l]) => {
+      setClasses(c);
+      setSubjects(s);
+      setLessons(l);
+    });
+  };
+
+  useEffect(load, [teacherId]);
+
+  const togglePeriod = (code: string) => {
+    setPeriodCodes((prev) =>
+      prev.includes(code)
+        ? prev.length > 1
+          ? prev.filter((p) => p !== code)
+          : prev
+        : [...prev, code]
+    );
+  };
+
+  const handleCreate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!isWeekday(date)) {
+      showToast(t('common.weekendBlocked'));
+      return;
+    }
+    if (!title.trim()) {
+      showToast('Please enter a lesson title.');
+      return;
+    }
+    await lessonService.createLesson({
+      teacherId,
+      classId,
+      subjectId,
+      date,
+      periodCodes,
+      title: title.trim(),
+      objectives: objectives.trim(),
+      covered: covered.filter((c) => c.subtitle.trim() || c.notes.trim()),
+    });
+    setTitle('');
+    setObjectives('');
+    setCovered([{ id: `new-${Date.now()}`, subtitle: '', notes: '' }]);
+    showToast('Lesson saved. Title, class, subject, date & periods are now locked.');
+    load();
+  };
+
+  const openEdit = (l: LessonLog) => {
+    setEditing(l);
+    setEditObj(l.objectives);
+    setEditCov(l.covered.length ? structuredClone(l.covered) : [{ id: `e-${Date.now()}`, subtitle: '', notes: '' }]);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    await lessonService.updateLessonEditableFields(editing.id, editObj, editCov);
+    setEditing(null);
+    showToast('Lesson notes updated (marked edited).');
+    load();
+  };
+
+  const className = (id: string) => classes.find((c) => c.id === id)?.name ?? id;
+  const subj = (id: string) => subjects.find((s) => s.id === id);
+
+  // Assigned period summary chips grouped by subject abbr
+  const periodSummary = Object.entries(
+    lessons.reduce<Record<string, number>>((acc, l) => {
+      const ab = subj(l.subjectId)?.abbr ?? l.subjectId;
+      acc[ab] = (acc[ab] ?? 0) + l.periodCodes.length;
+      return acc;
+    }, {})
+  );
+
+  return (
+    <AppShell title={t('nav.lessons')}>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap gap-2">
+          {periodSummary.map(([abbr, count]) => (
+            <Badge key={abbr} tone="primary">
+              {abbr}: {count}P ({periodsToHours(count)})
+            </Badge>
+          ))}
+        </div>
+
+        {/* Log lesson form */}
+        <Card>
+          <h2 className="text-base font-extrabold text-[var(--ink)] mb-4">{t('teacher.logLesson')}</h2>
+          <form onSubmit={handleCreate} className="flex flex-col gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <OptionPicker
+                label={t('common.class')}
+                value={classId}
+                onChange={setClassId}
+                options={classes.map((c) => ({ value: c.id, label: c.name }))}
+              />
+              <OptionPicker
+                label={t('common.subject')}
+                value={subjectId}
+                onChange={setSubjectId}
+                options={subjects.map((s) => ({ value: s.id, label: s.name, badge: s.abbr }))}
+              />
+              <Field label={t('common.date')}>
+                <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              </Field>
+            </div>
+
+            <Field label={`${t('common.periods')} (${periodCodes.length}P = ${periodsToHours(periodCodes.length)})`}>
+              <div className="flex flex-wrap gap-1.5">
+                {TEACHING_PERIODS.map((p) => (
+                  <FilterChip key={p.code} active={periodCodes.includes(p.code)} onClick={() => togglePeriod(p.code)}>
+                    {p.code}
+                  </FilterChip>
+                ))}
+              </div>
+            </Field>
+
+            <Field label="Lesson title" hint="Title, class, subject, date & periods lock permanently after saving.">
+              <TextInput
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Introduction to Binary Arithmetic"
+              />
+            </Field>
+
+            <Field label="Objectives">
+              <BulletTextarea value={objectives} onChange={setObjectives} />
+            </Field>
+
+            <Field label="Content covered">
+              <SectionNotes sections={covered} onChange={setCovered} addLabel={t('teacher.addSubtitle')} />
+            </Field>
+
+            <div className="flex justify-end">
+              <Button type="submit">{t('teacher.logLesson')}</Button>
+            </div>
+          </form>
+        </Card>
+
+        {/* Recent lessons */}
+        <div className="flex flex-col gap-3">
+          <h3 className="text-sm font-extrabold text-[var(--ink)]">{t('teacher.recentLessons')}</h3>
+          {lessons.map((l) => (
+            <Card key={l.id} className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-extrabold text-[var(--ink)]">{l.title}</span>
+                    <Badge tone={l.status === 'Sent' ? 'primary' : 'amber'}>{l.status}</Badge>
+                    {l.edited && <Badge tone="neutral">edited</Badge>}
+                  </div>
+                  <div className="text-xs text-[var(--mut)] mt-0.5">
+                    {className(l.classId)} · {subj(l.subjectId)?.name} ({subj(l.subjectId)?.abbr}) · {formatDateShort(l.date)} · {l.periodCodes.join(', ')} ({l.periodCodes.length}P)
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button variant="secondary" size="sm" icon={<LuPencil size={13} />} onClick={() => openEdit(l)}>
+                    {t('common.edit')}
+                  </Button>
+                  {l.status === 'Saved' && (
+                    <Button variant="danger" size="sm" icon={<LuTrash2 size={13} />} onClick={() => setDeleteTarget(l)}>
+                      {t('common.delete')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {l.objectives && (
+                <div className="text-xs text-[var(--ink)]/85 whitespace-pre-line bg-[var(--bg)] rounded-[10px] p-2.5">
+                  {l.objectives}
+                </div>
+              )}
+            </Card>
+          ))}
+        </div>
+      </div>
+
+      {/* Edit overlay — locked fields clearly marked */}
+      <Overlay
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title="Edit lesson"
+        subtitle={t('teacher.lockedAfterSave')}
+      >
+        {editing && (
+          <div className="flex flex-col gap-3.5">
+            <div className="rounded-[12px] border border-[var(--line)] bg-[var(--bg)] p-3 flex flex-col gap-1.5 text-xs">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--ink)]">
+                <LuLock size={13} className="text-[var(--mut)]" /> {editing.title}
+              </div>
+              <div className="text-[var(--mut)]">
+                {className(editing.classId)} · {subj(editing.subjectId)?.name} · {formatDateShort(editing.date)} · {editing.periodCodes.join(', ')}
+              </div>
+            </div>
+            <Field label="Objectives">
+              <BulletTextarea value={editObj} onChange={setEditObj} />
+            </Field>
+            <Field label="Content covered">
+              <SectionNotes sections={editCov} onChange={setEditCov} addLabel={t('teacher.addSubtitle')} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
+              <Button onClick={handleSaveEdit}>{t('common.save')}</Button>
+            </div>
+          </div>
+        )}
+      </Overlay>
+
+      <ConfirmOverlay
+        open={Boolean(deleteTarget)}
+        title="Delete unsent lesson?"
+        message="This lesson has not been sent to the administration yet and will be permanently removed."
+        confirmLabel={t('common.delete')}
+        danger
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          void lessonService.deleteLesson(deleteTarget.id).then(() => {
+            showToast('Lesson deleted.');
+            load();
+          });
+        }}
+      />
+    </AppShell>
+  );
+}
