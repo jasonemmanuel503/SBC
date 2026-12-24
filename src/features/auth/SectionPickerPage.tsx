@@ -8,7 +8,7 @@ import { Badge, Card } from '@/components/ui/primitives';
 export function SectionPickerPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { school, showToast } = useAppStore();
+  const { school } = useAppStore();
 
   return (
     <div className="min-h-screen bg-[var(--bg)] flex flex-col">
@@ -43,10 +43,10 @@ export function SectionPickerPage() {
             <Card
               key={sec.key}
               onClick={() => {
-                if (sec.ready) {
+                if (sec.key === 'secondary') {
                   navigate('/login?entry=admin&section=secondary');
                 } else {
-                  showToast(`${t(sec.labelKey)} section is scheduled for Phase 8.`);
+                  navigate(`/sections/${sec.key}`);
                 }
               }}
               className={`flex flex-col justify-between gap-6 ${!sec.ready ? 'opacity-75' : ''}`}

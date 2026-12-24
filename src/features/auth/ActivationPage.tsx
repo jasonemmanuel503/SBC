@@ -22,28 +22,73 @@ export function ActivationPage() {
   const [confirmPin, setConfirmPin] = useState('');
   const [error, setError] = useState('');
 
-  const handleSendCode = (e: FormEvent) => {
+  const [demoCode, setDemoCode] = useState<string | null>(null);
+  const [waConfigured, setWaConfigured] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const handleSendCode = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!phone.replace(/\D/g, '').length) {
+    const normalized = normalizeCmPhone(phone) || phone;
+    if (!normalized.replace(/\D/g, '').length) {
       setError('Enter your registered phone number.');
       return;
     }
-    setPhone(normalizeCmPhone(phone) || phone);
-    setStep(2);
+    setBusy(true);
+    try {
+      const res = await fetch('/api/whatsapp/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: normalized }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        configured?: boolean;
+        demoCode?: string;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setError(json?.error || 'Could not send verification code.');
+        return;
+      }
+      setPhone(normalized);
+      setWaConfigured(Boolean(json?.configured));
+      setDemoCode(json?.demoCode ?? null);
+      setStep(2);
+    } catch {
+      setError('Unable to reach messaging server.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleVerify = (e: FormEvent) => {
+  const handleVerify = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
-    if (code.trim() !== '4821') {
-      setError(t('auth.invalidCode'));
+    if (code.trim().length !== 4) {
+      setError('Enter the 4-digit code.');
       return;
     }
-    setStep(3);
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, code: code.trim() }),
+      });
+      const json = (await res.json().catch(() => null)) as { verified?: boolean; error?: string } | null;
+      if (!res.ok || !json?.verified) {
+        setError(json?.error || t('auth.invalidCode'));
+        return;
+      }
+      setStep(3);
+    } catch {
+      setError('Unable to verify code right now.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleSavePin = (e: FormEvent) => {
+  const handleSavePin = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     const ruleErr = validatePinRule(pin, pinLen);
@@ -55,7 +100,24 @@ export function ActivationPage() {
       setError(t('auth.pinMismatch'));
       return;
     }
-    setStep(4);
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/set-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, pin }),
+      });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!res.ok || !json?.ok) {
+        setError(json?.error || 'Could not update your PIN.');
+        return;
+      }
+      setStep(4);
+    } catch {
+      setError('Unable to reach server.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -116,8 +178,8 @@ export function ActivationPage() {
                   placeholder="+237 6 XX XX XX XX"
                 />
               </Field>
-              <Button type="submit" fullWidth>
-                {t('auth.sendCode')}
+              <Button type="submit" fullWidth disabled={busy}>
+                {busy ? 'Sending…' : t('auth.sendCode')}
               </Button>
             </form>
           )}
@@ -129,14 +191,18 @@ export function ActivationPage() {
                 <p className="text-sm text-[var(--mut)] mt-1">{t('auth.enterCodeSub')}</p>
               </div>
 
-              {/* WhatsApp bubble preview matching 03-activation-code.png */}
-              <div>
-                <div className="rounded-[14px] rounded-tl-[4px] bg-[#dcf8c6] border border-[#c3eab0] px-4 py-3 text-[13px] text-[#1b3a1a] max-w-[300px] leading-snug shadow-xs">
-                  <b>4821</b> is your verification code for {school.abbr}. For your security, do not share this code.
-                  <div className="text-[10px] text-[#4c7246] text-right mt-1">20:41</div>
+              {/* Show sandbox preview bubble only when WhatsApp Business credentials are not yet configured */}
+              {!waConfigured && demoCode && (
+                <div>
+                  <div className="rounded-[14px] rounded-tl-[4px] bg-[#dcf8c6] border border-[#c3eab0] px-4 py-3 text-[13px] text-[#1b3a1a] max-w-[300px] leading-snug shadow-xs">
+                    <b>{demoCode}</b> is your verification code for {school.abbr}. For your security, do not share this code.
+                    <div className="text-[10px] text-[#4c7246] text-right mt-1">Preview</div>
+                  </div>
+                  <div className="text-[11px] text-[var(--mut)] mt-1.5">
+                    WhatsApp API not configured — preview code shown locally.
+                  </div>
                 </div>
-                <div className="text-[11px] text-[var(--mut)] mt-1.5">{t('auth.demoBubbleCaption')}</div>
-              </div>
+              )}
 
               <Field label={t('auth.code')} error={error || undefined}>
                 <TextInput
@@ -144,11 +210,11 @@ export function ActivationPage() {
                   inputMode="numeric"
                   maxLength={4}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                  placeholder="4821"
+                  placeholder="0000"
                 />
               </Field>
-              <Button type="submit" fullWidth>
-                {t('auth.verifyCode')}
+              <Button type="submit" fullWidth disabled={busy}>
+                {busy ? 'Verifying…' : t('auth.verifyCode')}
               </Button>
             </form>
           )}
@@ -181,8 +247,8 @@ export function ActivationPage() {
                   placeholder={pinLen === 4 ? '••••' : '••••••'}
                 />
               </Field>
-              <Button type="submit" fullWidth>
-                {t('auth.savePin')}
+              <Button type="submit" fullWidth disabled={busy}>
+                {busy ? 'Saving…' : t('auth.savePin')}
               </Button>
             </form>
           )}

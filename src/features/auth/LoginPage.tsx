@@ -44,46 +44,86 @@ export function LoginPage() {
       ? { title: 'Platform Owner sign in', sub: 'Create and manage tenant schools across Cameroon.' }
       : { title: t('auth.teacherSignIn'), sub: t('auth.teacherSignInSub') };
 
-  const signInAccount = (acc: DemoAccount) => {
-    const roles: RoleKey[] =
-      acc.role === 'vp'
-        ? ['vp', 'teacher']
-        : acc.role === 'dm'
-        ? ['dm', 'teacher']
-        : acc.role === 'secretary'
-        ? ['secretary', 'teacher']
-        : acc.role === 'accountant'
-        ? ['accountant', 'teacher']
-        : acc.role === 'treasury'
-        ? ['treasury', 'sponsor']
-        : [acc.role];
+  const [submitting, setSubmitting] = useState(false);
 
-    login({
-      userId: acc.userId,
-      fullName: acc.name,
-      phone: acc.phone,
-      code: acc.code,
-      roles,
-      activeRole: acc.role,
-      activeSection: 'secondary',
-      initials: acc.initials,
-      schoolId: school.id,
-    });
-    navigate(getHomePathForRole(acc.role));
+  const performServerLogin = async (targetPhone: string, targetPin: string, fallbackRole?: RoleKey) => {
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: targetPhone, pin: targetPin }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        token?: string;
+        session?: Parameters<typeof login>[0];
+        error?: string;
+      } | null;
+
+      if (!res.ok || !json?.session || !json?.token) {
+        setError(json?.error || t('auth.invalidLogin'));
+        return;
+      }
+
+      const activeRole = fallbackRole && json.session.roles.includes(fallbackRole)
+        ? fallbackRole
+        : json.session.activeRole;
+
+      login(
+        { ...json.session, activeRole, schoolId: school.id },
+        true,
+        json.token
+      );
+      navigate(getHomePathForRole(activeRole));
+    } catch {
+      // Offline fallback when server cannot be reached
+      const digits = phoneDigits(targetPhone);
+      const matched = DEMO_ACCOUNTS.find((a) => phoneDigits(a.phone) === digits && a.pin === targetPin.trim());
+      if (matched && !navigator.onLine) {
+        const roles: RoleKey[] =
+          matched.role === 'vp'
+            ? ['vp', 'teacher']
+            : matched.role === 'dm'
+            ? ['dm', 'teacher']
+            : matched.role === 'secretary'
+            ? ['secretary', 'teacher']
+            : matched.role === 'accountant'
+            ? ['accountant', 'teacher']
+            : matched.role === 'treasury'
+            ? ['treasury', 'sponsor']
+            : [matched.role];
+        login(
+          {
+            userId: matched.userId,
+            fullName: matched.name,
+            phone: matched.phone,
+            code: matched.code,
+            roles,
+            activeRole: matched.role,
+            activeSection: 'secondary',
+            initials: matched.initials,
+            schoolId: school.id,
+          },
+          true,
+          null
+        );
+        navigate(getHomePathForRole(matched.role));
+        return;
+      }
+      setError('Unable to reach sign-in server. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const signInAccount = (acc: DemoAccount) => {
+    void performServerLogin(acc.phone, acc.pin, acc.role);
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    setError('');
-    const digits = phoneDigits(phone);
-    const matched = DEMO_ACCOUNTS.find(
-      (a) => phoneDigits(a.phone) === digits && a.pin === pin.trim()
-    );
-    if (matched) {
-      signInAccount(matched);
-      return;
-    }
-    setError(t('auth.invalidLogin'));
+    void performServerLogin(phone, pin.trim());
   };
 
   return (
@@ -147,8 +187,8 @@ export function LoginPage() {
               />
             </Field>
 
-            <Button type="submit" fullWidth icon={<LuArrowRight size={16} />}>
-              {t('auth.signIn')}
+            <Button type="submit" fullWidth disabled={submitting} icon={<LuArrowRight size={16} />}>
+              {submitting ? 'Signing in…' : t('auth.signIn')}
             </Button>
           </form>
 

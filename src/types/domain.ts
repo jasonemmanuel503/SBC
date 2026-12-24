@@ -63,6 +63,33 @@ export interface IdFormatsConfig {
   studentPrefix: string;
 }
 
+export interface AcademicPolicyConfig {
+  gradeELabel: string; // Current default: 'Fair' (pending VP confirmation)
+  cbaLabels: {
+    excellent: string;
+    acquired: string;
+    nearlyAcquired: string;
+    notAcquired: string;
+  };
+  reportPublishRoles: Array<'principal' | 'vp'>;
+  payRateApprovalScope: 'payroll_only' | 'payroll_and_rates';
+  examAbsentDisplay: 'excluded' | 'zero';
+  scheduledHoursByLevel: Record<string, number>;
+  annualPromotionThreshold: number;
+  primaryHeader: {
+    enDelegation: string;
+    frDelegation: string;
+    enSchoolName: string;
+    frSchoolName: string;
+  };
+  nurseryHeader: {
+    enDelegation: string;
+    frDelegation: string;
+    enSchoolName: string;
+    frSchoolName: string;
+  };
+}
+
 export interface School {
   id: string;
   name: string;
@@ -83,6 +110,7 @@ export interface School {
   extraPeriodRule: 'above_contract' | 'always' | 'never';
   extraPeriodDefaultRate: number;
   header: OfficialHeaderConfig;
+  policy?: AcademicPolicyConfig;
   idFormats: IdFormatsConfig;
   timetable: PeriodSlot[];
   sectionsEnabled: SectionKey[];
@@ -468,6 +496,66 @@ export interface ReportClassBatch {
   term: 1 | 2 | 3;
   status: ReportWorkflowStatus;
   generatedAt?: string;
+}
+
+export interface AnnualSubjectLine {
+  subjectId: string;
+  subjectName: string;
+  group: SubjectGroupKey;
+  coef: number;
+  term1Avg: number;
+  term2Avg: number;
+  term3Avg: number;
+  annualAvg: number;
+  points: number;
+  grade: string;
+  remark: string;
+}
+
+export interface CompiledAnnualReportCard {
+  id: string;
+  reportNo: string;
+  studentId: string;
+  studentName: string;
+  studentMatricule: string;
+  govMatricule: string;
+  dob: string;
+  pob: string;
+  className: string;
+  levelGroup: string;
+  enrolment: number;
+  classMasterName: string;
+  academicYear: string;
+  lines: AnnualSubjectLine[];
+  groups: Array<{
+    group: SubjectGroupKey;
+    label: string;
+    coef: number;
+    total: number;
+    avg: number;
+    lines: AnnualSubjectLine[];
+  }>;
+  term1Avg: number;
+  term2Avg: number;
+  term3Avg: number;
+  annualAvg: number;
+  totalCoef: number;
+  totalPoints: number;
+  overallGrade: string;
+  overallRemark: string;
+  classRank: number;
+  combinedRank: number;
+  combinedTotal: number;
+  classHighest: number;
+  classAverage: number;
+  classLowest: number;
+  absencesHours: number;
+  justifiedHours: number;
+  unjustifiedHours: number;
+  assiduityPct: number;
+  promotionDecision: 'Promoted to next class' | 'Repeat class' | 'Under council review';
+  classMasterObservation: string;
+  principalObservation: string;
 }
 
 export interface DemoAccount {

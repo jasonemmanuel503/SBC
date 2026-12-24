@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LuLock, LuPencil, LuTrash2 } from 'react-icons/lu';
+import { LuLock, LuPencil, LuSparkles, LuTrash2 } from 'react-icons/lu';
 import type { ClassRoom, CoveredSection, LessonLog, Subject } from '@/types/domain';
 import { directoryService } from '@/services/schoolApi';
 import { lessonService } from '@/services/academicApi';
@@ -8,6 +8,7 @@ import { TEACHING_PERIODS } from '@/services/mock/seed';
 import { formatDateShort, isWeekday, periodsToHours, todayIso } from '@/lib/format';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
+import { AiLessonPrepPanel } from '@/features/teacher/AiLessonPrepPanel';
 import { Badge, Button, Card, FilterChip } from '@/components/ui/primitives';
 import { ConfirmOverlay, OptionPicker, Overlay } from '@/components/ui/Overlay';
 import { BulletTextarea, Field, SectionNotes, TextInput } from '@/components/ui/forms';
@@ -19,6 +20,7 @@ export function TeacherLessonsPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [lessons, setLessons] = useState<LessonLog[]>([]);
 
+  const [tab, setTab] = useState<'log' | 'ai'>('log');
   const [classId, setClassId] = useState('cls-f4s');
   const [subjectId, setSubjectId] = useState('sub-csc');
   const [date, setDate] = useState(todayIso());
@@ -116,14 +118,48 @@ export function TeacherLessonsPage() {
   return (
     <AppShell title={t('nav.lessons')}>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap gap-2">
-          {periodSummary.map(([abbr, count]) => (
-            <Badge key={abbr} tone="primary">
-              {abbr}: {count}P ({periodsToHours(count)})
-            </Badge>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            {periodSummary.map(([abbr, count]) => (
+              <Badge key={abbr} tone="primary">
+                {abbr}: {count}P ({periodsToHours(count)})
+              </Badge>
+            ))}
+          </div>
+          <div className="inline-flex rounded-[10px] border border-[var(--line)] overflow-hidden bg-white">
+            <button
+              type="button"
+              onClick={() => setTab('log')}
+              className={`h-9 px-3.5 text-xs font-bold cursor-pointer ${tab === 'log' ? 'bg-[var(--p)] text-white' : 'text-[var(--mut)]'}`}
+            >
+              {t('teacher.logLesson')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('ai')}
+              className={`h-9 px-3.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${tab === 'ai' ? 'bg-[var(--p)] text-white' : 'text-[var(--mut)]'}`}
+            >
+              <LuSparkles size={13} /> AI Lesson Prep
+            </button>
+          </div>
         </div>
 
+        {tab === 'ai' ? (
+          <AiLessonPrepPanel
+            classes={classes}
+            subjects={subjects}
+            onUseInLog={(payload) => {
+              setClassId(payload.classId);
+              setSubjectId(payload.subjectId);
+              setTitle(payload.title);
+              setObjectives(payload.objectives);
+              setCovered(payload.covered);
+              setTab('log');
+              showToast('Lesson plan copied into your log form. Review and save.');
+            }}
+          />
+        ) : (
+        <>
         {/* Log lesson form */}
         <Card>
           <h2 className="text-base font-extrabold text-[var(--ink)] mb-4">{t('teacher.logLesson')}</h2>
@@ -213,6 +249,8 @@ export function TeacherLessonsPage() {
             </Card>
           ))}
         </div>
+        </>
+        )}
       </div>
 
       {/* Edit overlay — locked fields clearly marked */}

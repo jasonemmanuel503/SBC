@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LuFileSpreadsheet, LuPrinter } from 'react-icons/lu';
+import { LuDownload, LuFileSpreadsheet, LuPrinter } from 'react-icons/lu';
+import { downloadBlobFromApi } from '@/lib/apiClient';
+import { directoryService } from '@/services/schoolApi';
+import { attendanceService, marksService } from '@/services/academicApi';
+import { financeService } from '@/services/financeApi';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { PaperPreview } from '@/components/layout/PaperPreview';
@@ -12,13 +16,154 @@ const SHEETS = [
   { id: 'absences', title: 'Student Absences Report', orientation: 'portrait' as const, desc: 'Monthly absences in periods and hours with justified split.' },
   { id: 'periods', title: 'Teacher Periods Log', orientation: 'portrait' as const, desc: 'Verified teaching periods and lessons submitted per teacher.' },
   { id: 'payroll', title: 'Monthly Payroll Sheet (Landscape)', orientation: 'landscape' as const, desc: 'Base salary, extra periods, deductions, and net payable.' },
-  { id: 'fees', title: 'Fee Collection Ledger', orientation: 'landscape' as const, desc: 'Installment payments, MTN MoMo / Orange Money references, balances.' },
+  { id: 'fees', title: 'Fee Collection Ledger', orientation: 'landscape' as const, desc: 'Installment payments, MTN MoMo / Orange Money / AFG Bank references, balances.' },
 ];
 
 export function ReportsHubPage() {
   const { t } = useTranslation();
-  const { showToast } = useAppStore();
+  const { school, showToast } = useAppStore();
   const [previewSheet, setPreviewSheet] = useState<(typeof SHEETS)[number] | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+
+  const handleExcelDownload = async (sheet: (typeof SHEETS)[number]) => {
+    setExportingId(sheet.id);
+    try {
+      const [students, staff, classes, subjects, absences, sheets, payroll, payments] = await Promise.all([
+        directoryService.listStudents(),
+        directoryService.listStaff(),
+        directoryService.listClasses(),
+        directoryService.listSubjects(),
+        attendanceService.listAbsences(),
+        marksService.listSheets(),
+        financeService.listPayroll(),
+        financeService.listPayments(),
+      ]);
+
+      const className = (id: string) => classes.find((c) => c.id === id)?.name ?? id;
+      const studentName = (id: string) => students.find((s) => s.id === id)?.fullName ?? id;
+      const staffName = (id: string) => staff.find((s) => s.id === id)?.fullName ?? id;
+      const subjName = (id: string) => subjects.find((s) => s.id === id)?.name ?? id;
+
+      let columns: Array<{ header: string; key: string; width?: number }> = [];
+      let rows: Array<Record<string, string | number | boolean | null>> = [];
+
+      if (sheet.id === 'marks' || sheet.id === 'master') {
+        columns = [
+          { header: 'Class', key: 'className', width: 16 },
+          { header: 'Subject', key: 'subjectName', width: 22 },
+          { header: 'Eval', key: 'eval', width: 8 },
+          { header: 'Student', key: 'studentName', width: 24 },
+          { header: 'CA (/20)', key: 'ca', width: 10 },
+          { header: 'Exam (/20)', key: 'exam', width: 12 },
+          { header: 'Absent', key: 'absent', width: 10 },
+        ];
+        rows = sheets.flatMap((sh) =>
+          sh.entries.map((en) => ({
+            className: className(sh.classId),
+            subjectName: subjName(sh.subjectId),
+            eval: `EVA ${sh.evaluation}`,
+            studentName: studentName(en.studentId),
+            ca: en.ca,
+            exam: en.examAbsent ? 'ABS' : en.exam,
+            absent: en.examAbsent ? 'Yes' : 'No',
+          }))
+        );
+      } else if (sheet.id === 'absences') {
+        columns = [
+          { header: 'Date', key: 'date', width: 14 },
+          { header: 'Student', key: 'student', width: 24 },
+          { header: 'Class', key: 'className', width: 16 },
+          { header: 'Periods', key: 'periods', width: 10 },
+          { header: 'Justified', key: 'justified', width: 12 },
+          { header: 'Reason', key: 'reason', width: 28 },
+        ];
+        rows = absences.map((a) => ({
+          date: a.date,
+          student: studentName(a.studentId),
+          className: className(a.classId),
+          periods: a.periodsCount,
+          justified: a.justified ? 'Yes' : 'No',
+          reason: a.reason ?? '',
+        }));
+      } else if (sheet.id === 'periods') {
+        columns = [
+          { header: 'Staff Code', key: 'code', width: 14 },
+          { header: 'Teacher', key: 'teacher', width: 24 },
+          { header: 'Contract', key: 'contract', width: 14 },
+          { header: 'Periods Taught', key: 'taught', width: 14 },
+          { header: 'Contract Periods', key: 'contractP', width: 16 },
+          { header: 'Extra Periods', key: 'extra', width: 14 },
+        ];
+        rows = payroll.map((p) => {
+          const st = staff.find((s) => s.id === p.staffId);
+          return {
+            code: st?.code ?? p.staffId,
+            teacher: staffName(p.staffId),
+            contract: st?.contractType ?? '',
+            taught: p.periodsTaught,
+            contractP: p.contractPeriods,
+            extra: p.extraPeriods,
+          };
+        });
+      } else if (sheet.id === 'payroll') {
+        columns = [
+          { header: 'Staff', key: 'staff', width: 24 },
+          { header: 'Month', key: 'month', width: 12 },
+          { header: 'Base Salary', key: 'base', width: 14 },
+          { header: 'Extra Pay', key: 'extraPay', width: 14 },
+          { header: 'Deductions', key: 'deductions', width: 14 },
+          { header: 'Net Pay (FCFA)', key: 'net', width: 16 },
+          { header: 'Status', key: 'status', width: 18 },
+        ];
+        rows = payroll.map((p) => ({
+          staff: staffName(p.staffId),
+          month: p.month,
+          base: p.baseSalary,
+          extraPay: p.extraPay,
+          deductions: p.deductions,
+          net: p.netPay,
+          status: p.status,
+        }));
+      } else {
+        columns = [
+          { header: 'Receipt No', key: 'receipt', width: 18 },
+          { header: 'Date', key: 'date', width: 14 },
+          { header: 'Student', key: 'student', width: 24 },
+          { header: 'Amount (FCFA)', key: 'amount', width: 16 },
+          { header: 'Method', key: 'method', width: 16 },
+          { header: 'Reference', key: 'reference', width: 20 },
+          { header: 'Status', key: 'status', width: 12 },
+        ];
+        rows = payments.map((p) => ({
+          receipt: p.receiptNo,
+          date: p.date,
+          student: studentName(p.studentId),
+          amount: p.amount,
+          method: p.method,
+          reference: p.reference,
+          status: p.status,
+        }));
+      }
+
+      await downloadBlobFromApi(
+        '/api/exports/excel',
+        {
+          sheetType: sheet.id,
+          schoolName: school.name,
+          academicYear: school.academicYear,
+          title: sheet.title,
+          columns,
+          rows,
+        },
+        `${school.abbr.toLowerCase()}-${sheet.id}.xlsx`
+      );
+      showToast(`Downloaded ${sheet.title} (.xlsx).`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Excel export failed. Sign in and retry.');
+    } finally {
+      setExportingId(null);
+    }
+  };
 
   return (
     <AppShell title={t('nav.reports')}>
@@ -42,9 +187,11 @@ export function ReportsHubPage() {
               <Button
                 size="sm"
                 variant="secondary"
-                onClick={() => showToast('Excel export (.xlsx) is wired in Phase 5.')}
+                icon={<LuDownload size={13} />}
+                disabled={exportingId === sheet.id}
+                onClick={() => void handleExcelDownload(sheet)}
               >
-                Excel
+                {exportingId === sheet.id ? 'Exporting…' : 'Excel'}
               </Button>
             </div>
           </Card>
@@ -56,7 +203,7 @@ export function ReportsHubPage() {
         onClose={() => setPreviewSheet(null)}
         title={previewSheet?.title ?? ''}
         orientation={previewSheet?.orientation}
-        subtitle="Sample Phase 1 print preview · December 2026"
+        subtitle={`Official bilingual preview · ${school.academicYear}`}
       >
         <div className="text-xs text-[#333] leading-relaxed">
           <p className="mb-3">Official print layout uses the bilingual Cameroon header above (English on the left, French on the right).</p>

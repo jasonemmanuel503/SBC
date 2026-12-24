@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LuLock, LuUpload } from 'react-icons/lu';
-import type { PaletteKey, School } from '@/types/domain';
+import type { AcademicPolicyConfig, PaletteKey, School } from '@/types/domain';
 import { PALETTE_PRESETS } from '@/lib/roleConfig';
 import { schoolService } from '@/services/schoolApi';
-import { useAppStore } from '@/store/useAppStore';
+import { DEFAULT_ACADEMIC_POLICY, useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { OfficialHeader } from '@/components/layout/OfficialHeader';
 import { Button, Card } from '@/components/ui/primitives';
@@ -14,7 +14,19 @@ import { Field, TextInput } from '@/components/ui/forms';
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
   const { school, setSchool, setPalette, showToast } = useAppStore();
-  const [draft, setDraft] = useState<School>(() => structuredClone(school));
+  const [draft, setDraft] = useState<School>(() => ({
+    ...structuredClone(school),
+    policy: school.policy ? structuredClone(school.policy) : structuredClone(DEFAULT_ACADEMIC_POLICY),
+  }));
+
+  const policy: AcademicPolicyConfig = draft.policy ?? DEFAULT_ACADEMIC_POLICY;
+
+  const updatePolicy = (patch: Partial<AcademicPolicyConfig>) => {
+    setDraft((prev) => ({
+      ...prev,
+      policy: { ...(prev.policy ?? DEFAULT_ACADEMIC_POLICY), ...patch },
+    }));
+  };
 
   const updateHeader = (key: keyof School['header'], value: string) => {
     setDraft((prev) => ({ ...prev, header: { ...prev.header, [key]: value } }));
@@ -141,6 +153,130 @@ export function SchoolSettingsPage() {
 
           <div className="flex justify-end pt-2">
             <Button onClick={handleSave}>Save school settings</Button>
+          </div>
+        </Card>
+
+        {/* Vice Principal Academic Policy Rules (Editable when confirmed) */}
+        <Card className="flex flex-col gap-4">
+          <div>
+            <h2 className="text-base font-extrabold text-[var(--ink)]">Academic policy rules (VP confirmation)</h2>
+            <p className="text-xs text-[var(--mut)]">
+              Current defaults stay active until you confirm final wording and rules with the Vice Principal. Changes apply immediately and sync offline.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <Field label="Grade E wording (10–11.99)">
+              <TextInput
+                value={policy.gradeELabel}
+                onChange={(e) => updatePolicy({ gradeELabel: e.target.value })}
+              />
+            </Field>
+            <OptionPicker
+              label="Exam absence (ABS) rule"
+              value={policy.examAbsentDisplay}
+              onChange={(v) => updatePolicy({ examAbsentDisplay: v as AcademicPolicyConfig['examAbsentDisplay'] })}
+              options={[
+                { value: 'excluded', label: 'Exclude ABS from average' },
+                { value: 'zero', label: 'Count ABS as 0/20' },
+              ]}
+            />
+            <OptionPicker
+              label="Report card publish authority"
+              value={policy.reportPublishRoles.includes('vp') ? 'principal_vp' : 'principal'}
+              onChange={(v) => updatePolicy({ reportPublishRoles: v === 'principal_vp' ? ['principal', 'vp'] : ['principal'] })}
+              options={[
+                { value: 'principal_vp', label: 'Principal + Vice Principal' },
+                { value: 'principal', label: 'Principal only' },
+              ]}
+            />
+            <OptionPicker
+              label="Treasury / Sponsor approval scope"
+              value={policy.payRateApprovalScope}
+              onChange={(v) => updatePolicy({ payRateApprovalScope: v as AcademicPolicyConfig['payRateApprovalScope'] })}
+              options={[
+                { value: 'payroll_only', label: 'Monthly payroll only' },
+                { value: 'payroll_and_rates', label: 'Payroll + pay rate changes' },
+              ]}
+            />
+            <Field label="Annual promotion average (/20)">
+              <TextInput
+                type="number"
+                step="0.5"
+                min={5}
+                max={15}
+                value={policy.annualPromotionThreshold}
+                onChange={(e) => updatePolicy({ annualPromotionThreshold: Number(e.target.value) || 10 })}
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Field label="CBA: 16–20">
+              <TextInput value={policy.cbaLabels.excellent} onChange={(e) => updatePolicy({ cbaLabels: { ...policy.cbaLabels, excellent: e.target.value } })} />
+            </Field>
+            <Field label="CBA: 14–15.99">
+              <TextInput value={policy.cbaLabels.acquired} onChange={(e) => updatePolicy({ cbaLabels: { ...policy.cbaLabels, acquired: e.target.value } })} />
+            </Field>
+            <Field label="CBA: 10–13.99">
+              <TextInput value={policy.cbaLabels.nearlyAcquired} onChange={(e) => updatePolicy({ cbaLabels: { ...policy.cbaLabels, nearlyAcquired: e.target.value } })} />
+            </Field>
+            <Field label="CBA: Below 10">
+              <TextInput value={policy.cbaLabels.notAcquired} onChange={(e) => updatePolicy({ cbaLabels: { ...policy.cbaLabels, notAcquired: e.target.value } })} />
+            </Field>
+          </div>
+
+          <div className="pt-2 border-t border-[var(--line)]">
+            <div className="text-xs font-extrabold text-[var(--ink)] mb-2">Scheduled hours per term by level</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+              {Object.entries(policy.scheduledHoursByLevel).map(([level, hrs]) => (
+                <Field key={level} label={level}>
+                  <TextInput
+                    type="number"
+                    value={hrs}
+                    onChange={(e) =>
+                      updatePolicy({
+                        scheduledHoursByLevel: {
+                          ...policy.scheduledHoursByLevel,
+                          [level]: Number(e.target.value) || 672,
+                        },
+                      })
+                    }
+                  />
+                </Field>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-[var(--line)] grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <Field label="Primary header — EN School Name">
+              <TextInput
+                value={policy.primaryHeader.enSchoolName}
+                onChange={(e) => updatePolicy({ primaryHeader: { ...policy.primaryHeader, enSchoolName: e.target.value } })}
+              />
+            </Field>
+            <Field label="Primary header — FR School Name">
+              <TextInput
+                value={policy.primaryHeader.frSchoolName}
+                onChange={(e) => updatePolicy({ primaryHeader: { ...policy.primaryHeader, frSchoolName: e.target.value } })}
+              />
+            </Field>
+            <Field label="Nursery header — EN School Name">
+              <TextInput
+                value={policy.nurseryHeader.enSchoolName}
+                onChange={(e) => updatePolicy({ nurseryHeader: { ...policy.nurseryHeader, enSchoolName: e.target.value } })}
+              />
+            </Field>
+            <Field label="Nursery header — FR School Name">
+              <TextInput
+                value={policy.nurseryHeader.frSchoolName}
+                onChange={(e) => updatePolicy({ nurseryHeader: { ...policy.nurseryHeader, frSchoolName: e.target.value } })}
+              />
+            </Field>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <Button onClick={handleSave}>Save policy rules</Button>
           </div>
         </Card>
 

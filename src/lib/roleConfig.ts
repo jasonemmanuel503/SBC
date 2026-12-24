@@ -37,8 +37,8 @@ export const PALETTE_PRESETS: Record<PaletteKey, PalettePreset> = {
 
 export const SECTION_ORDER: Array<{ key: SectionKey; labelKey: string; ready: boolean; subtitleKey: string }> = [
   { key: 'secondary', labelKey: 'sections.secondary', ready: true, subtitleKey: 'sections.secondaryDesc' },
-  { key: 'primary', labelKey: 'sections.primary', ready: false, subtitleKey: 'sections.primaryDesc' },
-  { key: 'nursery', labelKey: 'sections.nursery', ready: false, subtitleKey: 'sections.nurseryDesc' },
+  { key: 'primary', labelKey: 'sections.primary', ready: true, subtitleKey: 'sections.primaryDesc' },
+  { key: 'nursery', labelKey: 'sections.nursery', ready: true, subtitleKey: 'sections.nurseryDesc' },
 ];
 
 export const ROLE_LABELS: Record<RoleKey, { en: string; fr: string; pinLen: 4 | 6 }> = {

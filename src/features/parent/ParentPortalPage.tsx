@@ -15,6 +15,7 @@ import { attendanceService, reportCardService } from '@/services/academicApi';
 import { financeService } from '@/services/financeApi';
 import { formatDateShort, formatFcfa, periodsToHours } from '@/lib/format';
 import { getMarkTintStyle } from '@/lib/marks';
+import { apiFetch } from '@/lib/apiClient';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, KpiCard, ProgressBar } from '@/components/ui/primitives';
@@ -45,8 +46,10 @@ export function ParentPortalPage() {
   // Payment overlay
   const [payModal, setPayModal] = useState<{ student: Student; installment?: FeeInstallment } | null>(null);
   const [payAmount, setPayAmount] = useState('25000');
-  const [payMethod, setPayMethod] = useState<'MTN MoMo' | 'Orange Money'>('MTN MoMo');
+  const [payMethod, setPayMethod] = useState<'MTN MoMo' | 'Orange Money' | 'AFG Bank'>('MTN MoMo');
   const [payPhone, setPayPhone] = useState('+237 6 75 88 99 00');
+  const [payBusy, setPayBusy] = useState(false);
+  const [payNotice, setPayNotice] = useState('');
 
   const load = () => {
     void Promise.all([
@@ -90,16 +93,76 @@ export function ParentPortalPage() {
   const handlePay = async () => {
     if (!payModal) return;
     const amt = Number(payAmount);
+    if (!amt || amt < 1000) {
+      setPayNotice('Minimum payment amount is 1,000 FCFA.');
+      return;
+    }
+    setPayBusy(true);
+    setPayNotice('');
+    const providerKey =
+      payMethod === 'Orange Money'
+        ? 'orange_money'
+        : payMethod === 'AFG Bank'
+        ? 'afg_bank'
+        : 'mtn_momo';
+    try {
+      const res = await apiFetch('/api/payments/initiate', {
+        method: 'POST',
+        body: JSON.stringify({
+          provider: providerKey,
+          amount: amt,
+          phone: payPhone,
+          studentId: payModal.student.id,
+          installmentId: payModal.installment?.id,
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        configured?: boolean;
+        status?: string;
+        reference?: string;
+        message?: string;
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        setPayNotice(json?.error || json?.message || 'Unable to start payment.');
+        return;
+      }
+
+      if (json && !json.configured) {
+        // Provider API credentials not yet set; offer honest preview note instead of claiming live debit.
+        setPayNotice(`${json.message} Use "Record preview receipt" below to update the balance locally.`);
+        return;
+      }
+
+      if (json?.status === 'pending') {
+        setPayModal(null);
+        showToast(json.message || `Payment prompt sent (${json.reference}).`);
+        return;
+      }
+
+      setPayNotice(json?.message || 'Payment provider returned an error.');
+    } catch {
+      setPayNotice('Network error contacting payment service.');
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const handleRecordPreviewReceipt = async () => {
+    if (!payModal) return;
+    const amt = Number(payAmount);
     if (!amt || amt <= 0) return;
     await financeService.recordPayment({
       studentId: payModal.student.id,
       parentId,
       installmentId: payModal.installment?.id,
       amount: amt,
-      method: payMethod,
+      method: payMethod === 'AFG Bank' ? 'Bank Transfer' : payMethod,
     });
+    setPayNotice('');
     setPayModal(null);
-    showToast(`Payment of ${formatFcfa(amt)} via ${payMethod} confirmed (Phase 1 demo).`);
+    showToast(`Recorded preview receipt for ${formatFcfa(amt)} (${payMethod}).`);
     load();
   };
 
@@ -349,32 +412,48 @@ export function ParentPortalPage() {
               <TextInput type="number" min={1000} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
             </Field>
 
-            <div className="grid grid-cols-2 gap-2">
-              {(['MTN MoMo', 'Orange Money'] as const).map((m) => (
+            <div className="grid grid-cols-3 gap-2">
+              {(['MTN MoMo', 'Orange Money', 'AFG Bank'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
-                  onClick={() => setPayMethod(m)}
-                  className={`h-12 rounded-[12px] border text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 ${
+                  onClick={() => {
+                    setPayMethod(m);
+                    setPayNotice('');
+                  }}
+                  className={`h-12 rounded-[12px] border text-[11px] font-extrabold cursor-pointer flex items-center justify-center gap-1 px-1 text-center ${
                     payMethod === m
                       ? m === 'MTN MoMo'
                         ? 'bg-[#fef3c7] border-[#d97706] text-[#92400e]'
-                        : 'bg-[#ffedd5] border-[#ea580c] text-[#9a3412]'
+                        : m === 'Orange Money'
+                        ? 'bg-[#ffedd5] border-[#ea580c] text-[#9a3412]'
+                        : 'bg-[#eff6ff] border-[#1d4ed8] text-[#1e3a8a]'
                       : 'bg-white border-[var(--line)] text-[var(--mut)]'
                   }`}
                 >
-                  <LuSmartphone size={15} /> {m}
+                  <LuSmartphone size={13} /> {m}
                 </button>
               ))}
             </div>
 
-            <Field label="Mobile money number">
+            <Field label="Phone / payer reference">
               <TextInput value={payPhone} onChange={(e) => setPayPhone(e.target.value)} />
             </Field>
 
-            <Button fullWidth onClick={handlePay}>
-              {t('parent.confirmPayment')} · {formatFcfa(Number(payAmount) || 0)}
+            {payNotice && (
+              <div className="rounded-[10px] border border-[#fde68a] bg-[#fffbeb] p-2.5 text-[11px] font-semibold text-[#92400e]">
+                {payNotice}
+              </div>
+            )}
+
+            <Button fullWidth disabled={payBusy} onClick={() => void handlePay()}>
+              {payBusy ? 'Contacting provider…' : `${t('parent.confirmPayment')} · ${formatFcfa(Number(payAmount) || 0)}`}
             </Button>
+            {payNotice.includes('preview receipt') && (
+              <Button fullWidth variant="secondary" onClick={() => void handleRecordPreviewReceipt()}>
+                Record preview receipt locally
+              </Button>
+            )}
           </div>
         )}
       </Overlay>

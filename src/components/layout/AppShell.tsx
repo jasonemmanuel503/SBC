@@ -35,6 +35,8 @@ import { getHomePathForRole, PALETTE_PRESETS, ROLE_MENUS } from '@/lib/roleConfi
 import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/lib/cn';
 import { AccountOverlay, WelcomeCard } from '@/components/ui/AccountOverlays';
+import { PWAInstallButton } from '@/components/ui/PWAInstallButton';
+import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 
 function NavIcon({ name, size = 18 }: { name: NavItemConfig['icon']; size?: number }) {
   switch (name) {
@@ -272,6 +274,8 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
               ))}
             </div>
 
+            <PWAInstallButton />
+
             <button
               type="button"
               onClick={() => setLanguage(language === 'en' ? 'fr' : 'en')}
@@ -348,6 +352,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
         </div>
       )}
 
+      <OfflineIndicator />
       <WelcomeCard />
       <AccountOverlay onLogout={handleLogout} onRoleChange={handleRoleChange} />
     </div>

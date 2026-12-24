@@ -31,6 +31,7 @@ import { PayrollPage } from '@/features/finance/PayrollPage';
 import { SponsorRevenuePage } from '@/features/finance/SponsorRevenuePage';
 import { ParentPortalPage } from '@/features/parent/ParentPortalPage';
 import { PlatformSchoolsPage } from '@/features/platform/PlatformSchoolsPage';
+import { PrimaryNurseryPage } from '@/features/sections/PrimaryNurseryPage';
 
 const queryClient = new QueryClient();
 
@@ -49,6 +50,8 @@ export default function App() {
             {/* Public auth & entry flows */}
             <Route path="/" element={<LandingPage />} />
             <Route path="/sections" element={<SectionPickerPage />} />
+            <Route path="/sections/primary" element={<PrimaryNurseryPage section="primary" />} />
+            <Route path="/sections/nursery" element={<PrimaryNurseryPage section="nursery" />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/activate" element={<ActivationPage />} />
 

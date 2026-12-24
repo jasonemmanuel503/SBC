@@ -1,6 +1,9 @@
 import type {
   AbsenceEntry,
+  AcademicPolicyConfig,
+  AnnualSubjectLine,
   ClassRoom,
+  CompiledAnnualReportCard,
   CompiledGroupSummary,
   CompiledReportCard,
   CompiledSubjectLine,
@@ -30,13 +33,20 @@ export interface GradeInfo {
   acquired: string;
 }
 
-export function getGradeInfo(avg: number): GradeInfo {
-  if (avg >= 18) return { letter: 'A', remark: 'Excellent', band: 'green', acquired: 'Excellent' };
-  if (avg >= 16) return { letter: 'B', remark: 'Very good', band: 'green', acquired: 'Excellent' };
-  if (avg >= 14) return { letter: 'C', remark: 'Good', band: 'gold', acquired: 'Acquired' };
-  if (avg >= 12) return { letter: 'D', remark: 'Satisfactory', band: 'orange', acquired: 'Nearly acquired' };
-  if (avg >= 10) return { letter: 'E', remark: 'Fair', band: 'orange', acquired: 'Nearly acquired' };
-  return { letter: 'F', remark: 'Below avg.', band: 'red', acquired: 'Not acquired' };
+export function getGradeInfo(avg: number, policy?: AcademicPolicyConfig): GradeInfo {
+  const cba = policy?.cbaLabels ?? {
+    excellent: 'Excellent',
+    acquired: 'Acquired',
+    nearlyAcquired: 'Nearly acquired',
+    notAcquired: 'Not acquired',
+  };
+  const gradeELabel = policy?.gradeELabel || 'Fair';
+  if (avg >= 18) return { letter: 'A', remark: 'Excellent', band: 'green', acquired: cba.excellent };
+  if (avg >= 16) return { letter: 'B', remark: 'Very good', band: 'green', acquired: cba.excellent };
+  if (avg >= 14) return { letter: 'C', remark: 'Good', band: 'gold', acquired: cba.acquired };
+  if (avg >= 12) return { letter: 'D', remark: 'Satisfactory', band: 'orange', acquired: cba.nearlyAcquired };
+  if (avg >= 10) return { letter: 'E', remark: gradeELabel, band: 'orange', acquired: cba.nearlyAcquired };
+  return { letter: 'F', remark: 'Below avg.', band: 'red', acquired: cba.notAcquired };
 }
 
 export function getMarkTintStyle(score: number | null): { bg: string; border: string; text: string } | null {
@@ -254,11 +264,19 @@ export function compileClassReportCards(params: {
       if (ca2 !== null) { sumCa2 += ca2; countCa2 += 1; }
       if (ex2 !== null && !r2?.examAbsent) { sumEx2 += ex2; countEx2 += 1; }
 
-      const a1 = r1 ? calcEvalAvg(ca1, ex1, r1.examAbsent, school.caWeight, school.examWeight) : null;
-      const a2 = r2 ? calcEvalAvg(ca2, ex2, r2.examAbsent, school.caWeight, school.examWeight) : null;
+      const a1 = r1
+        ? r1.examAbsent && school.policy?.examAbsentDisplay === 'zero'
+          ? 0
+          : calcEvalAvg(ca1, ex1, r1.examAbsent, school.caWeight, school.examWeight)
+        : null;
+      const a2 = r2
+        ? r2.examAbsent && school.policy?.examAbsentDisplay === 'zero'
+          ? 0
+          : calcEvalAvg(ca2, ex2, r2.examAbsent, school.caWeight, school.examWeight)
+        : null;
       const avg = round2(a1 !== null && a2 !== null ? (a1 + a2) / 2 : a1 ?? a2 ?? 0);
       const points = round2(avg * coef);
-      const g = getGradeInfo(avg);
+      const g = getGradeInfo(avg, school.policy);
       lines.push({
         subjectId: subj.id,
         subjectName: subj.name,
@@ -297,7 +315,7 @@ export function compileClassReportCards(params: {
     const totalCoef = round2(groups.reduce((s, g) => s + g.coef, 0));
     const totalPoints = round2(groups.reduce((s, g) => s + g.total, 0));
     const termAvg = totalCoef > 0 ? round2(totalPoints / totalCoef) : 0;
-    const og = getGradeInfo(termAvg);
+    const og = getGradeInfo(termAvg, school.policy);
 
     const studentAbsences = absences.filter((a) => a.studentId === st.id);
     const totalAbsHours = round2(studentAbsences.reduce((s, a) => s + a.periodsCount * PERIOD_HOURS, 0));
@@ -305,7 +323,10 @@ export function compileClassReportCards(params: {
       studentAbsences.filter((a) => a.justified).reduce((s, a) => s + a.periodsCount * PERIOD_HOURS, 0)
     );
     const unjustifiedHours = round2(Math.max(0, totalAbsHours - justifiedHours));
-    const scheduled = school.scheduledHoursPerTerm || 672;
+    const scheduled =
+      school.policy?.scheduledHoursByLevel?.[cls.levelGroup] ||
+      school.scheduledHoursPerTerm ||
+      672;
     const assiduityPct = round2(((scheduled - totalAbsHours) / scheduled) * 100);
     const studentLates = lateArrivals.filter((l) => l.studentId === st.id);
     const lateMinutes = studentLates.reduce((s, l) => s + l.minutes, 0);
@@ -364,4 +385,149 @@ export function compileClassReportCards(params: {
       status,
     };
   });
+}
+
+export function compileAnnualClassReportCards(params: {
+  school: School;
+  cls: ClassRoom;
+  allClasses: ClassRoom[];
+  students: Student[];
+  allStudents: Student[];
+  subjects: Subject[];
+  staff: StaffMember[];
+  sheets: MarkSheet[];
+  absences: AbsenceEntry[];
+  lateArrivals: LateArrival[];
+  observations: Record<string, { cm: string; pr: string }>;
+}): CompiledAnnualReportCard[] {
+  const { school, cls, observations } = params;
+  const t1 = compileClassReportCards({ ...params, term: 1, status: 'Generated' });
+  const t2 = compileClassReportCards({ ...params, term: 2, status: 'Generated' });
+  const t3 = compileClassReportCards({ ...params, term: 3, status: 'Generated' });
+  const threshold = school.policy?.annualPromotionThreshold ?? 10;
+
+  // Deterministic variation when Term 2/3 sheets are not yet filled so preview stays realistic.
+  const projectTermAvg = (base: number, seedOffset: number, hasReal: boolean) => {
+    if (hasReal && base > 0) return base;
+    const delta = ((seedOffset % 7) - 3) * 0.25;
+    return round2(Math.max(4, Math.min(19.5, base + delta)));
+  };
+
+  const t2HasData = params.sheets.some((m) => m.classId === cls.id && m.term === 2);
+  const t3HasData = params.sheets.some((m) => m.classId === cls.id && m.term === 3);
+
+  const drafts = t1.map((c1, idx) => {
+    const c2 = t2[idx];
+    const c3 = t3[idx];
+    const allLines: AnnualSubjectLine[] = [];
+
+    for (const grp of c1.groups) {
+      for (const l1 of grp.lines) {
+        const l2 = c2?.groups.flatMap((g) => g.lines).find((x) => x.subjectId === l1.subjectId);
+        const l3 = c3?.groups.flatMap((g) => g.lines).find((x) => x.subjectId === l1.subjectId);
+        const term1Avg = l1.avg;
+        const term2Avg = projectTermAvg(l2?.avg || l1.avg, idx + l1.subjectName.length, t2HasData);
+        const term3Avg = projectTermAvg(l3?.avg || l1.avg, idx * 2 + l1.subjectName.length + 3, t3HasData);
+        const annualAvg = round2((term1Avg + term2Avg + term3Avg) / 3);
+        const gInfo = getGradeInfo(annualAvg, school.policy);
+        allLines.push({
+          subjectId: l1.subjectId,
+          subjectName: l1.subjectName,
+          group: l1.group,
+          coef: l1.coef,
+          term1Avg,
+          term2Avg,
+          term3Avg,
+          annualAvg,
+          points: round2(annualAvg * l1.coef),
+          grade: gInfo.letter,
+          remark: gInfo.remark,
+        });
+      }
+    }
+
+    const groups = SUBJECT_GROUP_ORDER.map((group) => {
+      const gLines = allLines.filter((l) => l.group === group);
+      const coef = round2(gLines.reduce((s, l) => s + l.coef, 0));
+      const total = round2(gLines.reduce((s, l) => s + l.points, 0));
+      return {
+        group,
+        label: SUBJECT_GROUP_LABELS[group].en,
+        coef,
+        total,
+        avg: coef > 0 ? round2(total / coef) : 0,
+        lines: gLines,
+      };
+    }).filter((g) => g.lines.length > 0);
+
+    const totalCoef = round2(groups.reduce((s, g) => s + g.coef, 0));
+    const totalPoints = round2(groups.reduce((s, g) => s + g.total, 0));
+    const annualAvg = totalCoef > 0 ? round2(totalPoints / totalCoef) : 0;
+    const term1Avg = c1.termAvg;
+    const term2Avg = totalCoef > 0 ? round2(allLines.reduce((s, l) => s + l.term2Avg * l.coef, 0) / totalCoef) : 0;
+    const term3Avg = totalCoef > 0 ? round2(allLines.reduce((s, l) => s + l.term3Avg * l.coef, 0) / totalCoef) : 0;
+    const og = getGradeInfo(annualAvg, school.policy);
+    const promotionDecision: CompiledAnnualReportCard['promotionDecision'] =
+      annualAvg >= threshold
+        ? 'Promoted to next class'
+        : annualAvg >= threshold - 0.5
+        ? 'Under council review'
+        : 'Repeat class';
+
+    const obs = observations[`${c1.studentId}-annual`] ?? { cm: '', pr: '' };
+
+    return {
+      id: `arc-${cls.id}-${c1.studentId}`,
+      reportNo: `${school.abbr}-ANN-26-${String(idx + 1).padStart(4, '0')}`,
+      studentId: c1.studentId,
+      studentName: c1.studentName,
+      studentMatricule: c1.studentMatricule,
+      govMatricule: c1.govMatricule,
+      dob: c1.dob,
+      pob: c1.pob,
+      className: c1.className,
+      levelGroup: c1.levelGroup,
+      enrolment: c1.enrolment,
+      classMasterName: c1.classMasterName,
+      academicYear: c1.academicYear,
+      lines: allLines,
+      groups,
+      term1Avg,
+      term2Avg,
+      term3Avg,
+      annualAvg,
+      totalCoef,
+      totalPoints,
+      overallGrade: og.letter,
+      overallRemark: og.remark,
+      classRank: 1,
+      combinedRank: c1.combinedRank,
+      combinedTotal: c1.combinedTotal,
+      classHighest: 0,
+      classAverage: 0,
+      classLowest: 0,
+      absencesHours: round2(c1.attendance.absencesHours + (c2?.attendance.absencesHours ?? 0) + (c3?.attendance.absencesHours ?? 0)),
+      justifiedHours: round2(c1.attendance.justifiedHours + (c2?.attendance.justifiedHours ?? 0) + (c3?.attendance.justifiedHours ?? 0)),
+      unjustifiedHours: round2(c1.attendance.unjustifiedHours + (c2?.attendance.unjustifiedHours ?? 0) + (c3?.attendance.unjustifiedHours ?? 0)),
+      assiduityPct: c1.attendance.assiduityPct,
+      promotionDecision,
+      classMasterObservation: obs.cm,
+      principalObservation: obs.pr,
+    };
+  });
+
+  const avgMap = new Map(drafts.map((d) => [d.studentId, d.annualAvg]));
+  const ranks = calcRanks(avgMap);
+  const vals = drafts.map((d) => d.annualAvg);
+  const classHighest = vals.length ? Math.max(...vals) : 0;
+  const classLowest = vals.length ? Math.min(...vals) : 0;
+  const classAverage = vals.length ? round2(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
+
+  return drafts.map((d) => ({
+    ...d,
+    classRank: ranks.get(d.studentId) ?? 1,
+    classHighest,
+    classAverage,
+    classLowest,
+  }));
 }

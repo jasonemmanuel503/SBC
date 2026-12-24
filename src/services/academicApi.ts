@@ -2,6 +2,7 @@ import type {
   AbsenceEntry,
   AttendanceRecord,
   AttendanceSession,
+  CompiledAnnualReportCard,
   CompiledReportCard,
   CoveredSection,
   DisciplineRemark,
@@ -13,7 +14,8 @@ import type {
   ReportClassBatch,
   ReportWorkflowStatus,
 } from '@/types/domain';
-import { compileClassReportCards } from '@/lib/marks';
+import { compileAnnualClassReportCards, compileClassReportCards } from '@/lib/marks';
+import { queueSyncMutation } from '@/lib/offlineDb';
 import { db, delay } from '@/services/mock/db';
 
 export const marksService = {
@@ -50,6 +52,7 @@ export const marksService = {
     if (idx === -1) sheet.entries.push(entry);
     else sheet.entries[idx] = entry;
     sheet.updatedAt = new Date().toISOString();
+    void queueSyncMutation('mark_entry', `${sheetId}:${entry.studentId}`, 'upsert', entry);
     return delay(structuredClone(sheet), 60);
   },
   updateSheetStatus(sheetId: string, status: MarkSheet['status']): Promise<MarkSheet | undefined> {
@@ -121,6 +124,7 @@ export const lessonService = {
       updatedAt: now,
     };
     db.lessons.unshift(log);
+    void queueSyncMutation('lesson', log.id, 'upsert', log);
     return delay(structuredClone(log), 120);
   },
   updateLessonEditableFields(id: string, objectives: string, covered: CoveredSection[]): Promise<LessonLog | undefined> {
@@ -260,8 +264,27 @@ export const reportCardService = {
     });
     return delay(cards, 90);
   },
-  saveObservation(studentId: string, term: 1 | 2 | 3, cm: string, pr: string): Promise<void> {
+  saveObservation(studentId: string, term: 1 | 2 | 3 | 'annual', cm: string, pr: string): Promise<void> {
     db.observations[`${studentId}-${term}`] = { cm, pr };
+    void queueSyncMutation('observation', `${studentId}-${term}`, 'upsert', { cm, pr });
     return delay(undefined, 70);
+  },
+  compileAnnualClass(classId: string): Promise<CompiledAnnualReportCard[]> {
+    const cls = db.classes.find((c) => c.id === classId) ?? db.classes[3];
+    const students = db.students.filter((s) => s.classId === cls.id);
+    const cards = compileAnnualClassReportCards({
+      school: db.schools[0],
+      cls,
+      allClasses: db.classes,
+      students,
+      allStudents: db.students,
+      subjects: db.subjects,
+      staff: db.staff,
+      sheets: db.markSheets,
+      absences: db.absences,
+      lateArrivals: db.lateArrivals,
+      observations: db.observations,
+    });
+    return delay(cards, 100);
   },
 };
