@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -37,6 +37,11 @@ import { cn } from '@/lib/cn';
 import { AccountOverlay, WelcomeCard } from '@/components/ui/AccountOverlays';
 import { PWAInstallButton } from '@/components/ui/PWAInstallButton';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
+import {
+  listRecentSchoolEvents,
+  subscribeSchoolEvents,
+  type SchoolRealtimeEvent,
+} from '@/lib/realtimeBus';
 
 function NavIcon({ name, size = 18 }: { name: NavItemConfig['icon']; size?: number }) {
   switch (name) {
@@ -88,6 +93,31 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
     clearToast,
     showToast,
   } = useAppStore();
+
+  const [liveEvents, setLiveEvents] = useState<SchoolRealtimeEvent[]>([]);
+
+  useEffect(() => {
+    if (!session) return;
+    const roleFilter: SchoolRealtimeEvent['targetRole'][] =
+      session.activeRole === 'vp'
+        ? ['vp', 'admin']
+        : session.activeRole === 'dm'
+        ? ['dm', 'admin']
+        : session.activeRole === 'principal'
+        ? ['principal', 'admin']
+        : [];
+    if (roleFilter.length === 0) {
+      setLiveEvents([]);
+      return;
+    }
+    setLiveEvents(listRecentSchoolEvents(roleFilter));
+    return subscribeSchoolEvents(session.schoolId, (evt) => {
+      if (roleFilter.includes(evt.targetRole)) {
+        setLiveEvents((prev) => [evt, ...prev].slice(0, 20));
+        showToast(evt.message);
+      }
+    });
+  }, [session, showToast]);
 
   if (!session) return null;
 
@@ -287,11 +317,22 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
 
             <button
               type="button"
-              onClick={() => showToast('2 pending items require your attention.')}
-              className="w-9 h-9 rounded-[10px] border border-[var(--line)] flex items-center justify-center text-[var(--mut)] hover:text-[var(--ink)] hover:bg-[var(--bg)] cursor-pointer"
+              onClick={() => {
+                if (liveEvents.length > 0) {
+                  showToast(`${liveEvents.length} alert(s): ${liveEvents[0].message}`);
+                } else {
+                  showToast('No new notifications right now.');
+                }
+              }}
+              className="relative w-9 h-9 rounded-[10px] border border-[var(--line)] flex items-center justify-center text-[var(--mut)] hover:text-[var(--ink)] hover:bg-[var(--bg)] cursor-pointer"
               aria-label="Notifications"
             >
               <LuBell size={16} />
+              {liveEvents.length > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[var(--rose)] text-white text-[9px] font-extrabold flex items-center justify-center">
+                  {liveEvents.length}
+                </span>
+              )}
             </button>
 
             <button

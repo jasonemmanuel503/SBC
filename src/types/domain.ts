@@ -107,6 +107,7 @@ export interface School {
   caWeight: number;
   examWeight: number;
   scheduledHoursPerTerm: number;
+  backdatingWindowDays?: number;
   extraPeriodRule: 'above_contract' | 'always' | 'never';
   extraPeriodDefaultRate: number;
   header: OfficialHeaderConfig;
@@ -256,6 +257,17 @@ export interface MarkSheet {
   status: 'Draft' | 'Sent to VP' | 'Sent to Principal' | 'Locked';
   updatedAt: string;
   submittedAt?: string;
+  version?: number;
+  entries: MarkEntry[];
+}
+
+export interface MarkSheetVersion {
+  id: string;
+  sheetId: string;
+  version: number;
+  submittedBy: string;
+  submittedByName: string;
+  sentAt: string;
   entries: MarkEntry[];
 }
 
@@ -280,6 +292,19 @@ export interface LessonLog {
   edited: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LessonSubmission {
+  id: string;
+  schoolId: string;
+  teacherId: string;
+  teacherName: string;
+  qualification: string;
+  periodMonth: string;
+  lessonIds: string[];
+  lessonCount: number;
+  totalPeriods: number;
+  sentAt: string;
 }
 
 export interface AttendanceRecord {

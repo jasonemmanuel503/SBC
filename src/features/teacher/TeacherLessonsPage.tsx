@@ -1,11 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LuLock, LuPencil, LuSparkles, LuTrash2 } from 'react-icons/lu';
 import type { ClassRoom, CoveredSection, LessonLog, Subject } from '@/types/domain';
 import { directoryService } from '@/services/schoolApi';
 import { lessonService } from '@/services/academicApi';
 import { TEACHING_PERIODS } from '@/services/mock/seed';
-import { formatDateShort, isWeekday, periodsToHours, todayIso } from '@/lib/format';
+import { formatDateShort, periodsToHours } from '@/lib/format';
+import { getDoualaDateIso, isDoualaWeekday } from '@/lib/tz';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { AiLessonPrepPanel } from '@/features/teacher/AiLessonPrepPanel';
@@ -23,7 +24,7 @@ export function TeacherLessonsPage() {
   const [tab, setTab] = useState<'log' | 'ai'>('log');
   const [classId, setClassId] = useState('cls-f4s');
   const [subjectId, setSubjectId] = useState('sub-csc');
-  const [date, setDate] = useState(todayIso());
+  const [date, setDate] = useState(getDoualaDateIso());
   const [periodCodes, setPeriodCodes] = useState<string[]>(['P1', 'P2']);
   const [title, setTitle] = useState('');
   const [objectives, setObjectives] = useState('');
@@ -36,17 +37,19 @@ export function TeacherLessonsPage() {
   const [editCov, setEditCov] = useState<CoveredSection[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<LessonLog | null>(null);
 
-  const teacherId = session?.userId === 'st-01' ? 'st-01' : 'st-01';
+  const teacherId = session?.userId || 'st-01';
+  const currentMonth = getDoualaDateIso().slice(0, 7);
 
   const load = () => {
     void Promise.all([
       directoryService.listClasses(),
       directoryService.listSubjects(),
-      lessonService.listLessons(teacherId),
-    ]).then(([c, s, l]) => {
+      directoryService.getStaff(teacherId),
+    ]).then(([c, s, st]) => {
       setClasses(c);
       setSubjects(s);
-      setLessons(l);
+      const effectiveId = st ? st.id : 'st-01';
+      void lessonService.listLessons(effectiveId).then(setLessons);
     });
   };
 
@@ -64,7 +67,7 @@ export function TeacherLessonsPage() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isWeekday(date)) {
+    if (!isDoualaWeekday(date)) {
       showToast(t('common.weekendBlocked'));
       return;
     }
@@ -72,8 +75,9 @@ export function TeacherLessonsPage() {
       showToast('Please enter a lesson title.');
       return;
     }
+    const staff = await directoryService.getStaff(teacherId);
     await lessonService.createLesson({
-      teacherId,
+      teacherId: staff ? staff.id : 'st-01',
       classId,
       subjectId,
       date,
@@ -106,25 +110,35 @@ export function TeacherLessonsPage() {
   const className = (id: string) => classes.find((c) => c.id === id)?.name ?? id;
   const subj = (id: string) => subjects.find((s) => s.id === id);
 
-  // Assigned period summary chips grouped by subject abbr
-  const periodSummary = Object.entries(
-    lessons.reduce<Record<string, number>>((acc, l) => {
-      const ab = subj(l.subjectId)?.abbr ?? l.subjectId;
-      acc[ab] = (acc[ab] ?? 0) + l.periodCodes.length;
-      return acc;
-    }, {})
-  );
+  // Taught periods summed per class & month
+  const monthlyClassSummary = useMemo(() => {
+    const map = new Map<string, { label: string; periods: number }>();
+    for (const l of lessons) {
+      if (l.date.slice(0, 7) !== currentMonth) continue;
+      const cls = classes.find((c) => c.id === l.classId)?.name ?? l.classId;
+      const ab = subjects.find((s) => s.id === l.subjectId)?.abbr ?? l.subjectId;
+      const key = `${l.classId}:${l.subjectId}`;
+      const existing = map.get(key) ?? { label: `${cls} · ${ab}`, periods: 0 };
+      existing.periods += l.periodCodes.length;
+      map.set(key, existing);
+    }
+    return Array.from(map.values());
+  }, [lessons, classes, subjects, currentMonth]);
 
   return (
     <AppShell title={t('nav.lessons')}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
-            {periodSummary.map(([abbr, count]) => (
-              <Badge key={abbr} tone="primary">
-                {abbr}: {count}P ({periodsToHours(count)})
-              </Badge>
-            ))}
+            {monthlyClassSummary.length > 0 ? (
+              monthlyClassSummary.map((row) => (
+                <Badge key={row.label} tone="primary">
+                  {row.label}: {row.periods}P ({periodsToHours(row.periods)})
+                </Badge>
+              ))
+            ) : (
+              <Badge tone="neutral">No lessons logged for {currentMonth}</Badge>
+            )}
           </div>
           <div className="inline-flex rounded-[10px] border border-[var(--line)] overflow-hidden bg-white">
             <button

@@ -478,7 +478,12 @@ app.get('/api/payments/status/:reference', requireAuth, (req, res) => {
   res.json(item);
 });
 
-// ---- Offline Sync Batch Receiver ----
+// ---- Offline Sync Batch Receiver (last-write-wins with conflict return) ----
+const syncLatestState = new Map<
+  string,
+  { updatedAt: string; payload: unknown; updatedBy: string }
+>();
+
 const syncBatchSchema = z.object({
   items: z
     .array(
@@ -487,6 +492,7 @@ const syncBatchSchema = z.object({
         entityType: z.string().min(1).max(60),
         entityId: z.string().min(1).max(120),
         action: z.enum(['upsert', 'delete']),
+        clientUpdatedAt: z.string().max(64).optional(),
         payload: z.unknown(),
       })
     )
@@ -499,20 +505,65 @@ app.post('/api/sync', requireAuth, (req: AuthedRequest, res) => {
     res.status(400).json({ error: 'Invalid sync batch.' });
     return;
   }
+  const serverTime = new Date().toISOString();
   const acceptedIds: string[] = [];
+  const conflicts: Array<{
+    id: string;
+    entityType: string;
+    entityId: string;
+    localUpdatedAt: string;
+    serverUpdatedAt: string;
+    localPayload: unknown;
+    serverPayload: unknown;
+  }> = [];
+
   for (const item of parsed.data.items) {
+    const key = `${req.auth.schoolId}:${item.entityType}:${item.entityId}`;
+    const incomingAt = item.clientUpdatedAt || serverTime;
+    const incomingMs = Date.parse(incomingAt);
+    const existing = syncLatestState.get(key);
+
+    if (
+      existing &&
+      !Number.isNaN(incomingMs) &&
+      Date.parse(existing.updatedAt) > incomingMs &&
+      existing.updatedBy !== req.auth.sub
+    ) {
+      // Newer write from another user already won — surface conflict without silently dropping local edit
+      conflicts.push({
+        id: item.id,
+        entityType: item.entityType,
+        entityId: item.entityId,
+        localUpdatedAt: incomingAt,
+        serverUpdatedAt: existing.updatedAt,
+        localPayload: item.payload,
+        serverPayload: existing.payload,
+      });
+      continue;
+    }
+
+    const effectiveAt = Number.isNaN(incomingMs) ? serverTime : incomingAt;
+    syncLatestState.set(key, {
+      updatedAt: effectiveAt,
+      payload: item.payload,
+      updatedBy: req.auth.sub,
+    });
     syncLedger.push({
-      ...item,
+      id: item.id,
+      entityType: item.entityType,
+      entityId: item.entityId,
+      action: item.action,
+      payload: item.payload,
       updatedBy: req.auth.sub,
       schoolId: req.auth.schoolId,
-      receivedAt: new Date().toISOString(),
+      receivedAt: serverTime,
     });
     acceptedIds.push(item.id);
   }
   if (syncLedger.length > 5000) {
     syncLedger.splice(0, syncLedger.length - 5000);
   }
-  res.json({ acceptedIds, serverTime: new Date().toISOString() });
+  res.json({ acceptedIds, conflicts, serverTime });
 });
 
 // Mount Vite in dev, static dist in production

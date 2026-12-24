@@ -1,8 +1,21 @@
-import { LuCheck, LuLoader } from 'react-icons/lu';
+import { LuCheck, LuLoader, LuWifiOff } from 'react-icons/lu';
 import { getMarkTintStyle } from '@/lib/marks';
 import { cn } from '@/lib/cn';
 
-export function SaveIndicator({ state }: { state: 'idle' | 'saving' | 'saved' }) {
+export function SaveIndicator({
+  state,
+  offline,
+}: {
+  state: 'idle' | 'saving' | 'saved';
+  offline?: boolean;
+}) {
+  if (offline) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--amb)] whitespace-nowrap">
+        <LuWifiOff size={12} /> Waiting for network
+      </span>
+    );
+  }
   if (state === 'idle') return null;
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--mut)] whitespace-nowrap">
@@ -88,37 +101,55 @@ export function MarkBox({
 export function AttendanceBox({
   present,
   onToggle,
+  onSelect,
+  disabled,
 }: {
-  present: boolean;
-  onToggle: () => void;
+  present: boolean | null;
+  onToggle?: () => void;
+  onSelect?: (present: boolean) => void;
+  disabled?: boolean;
 }) {
+  const isPresent = present === true;
+  const isAbsent = present === false;
+
+  const choose = (val: boolean) => {
+    if (disabled) return;
+    if (onSelect) {
+      onSelect(val);
+    } else if (onToggle && present !== val) {
+      onToggle();
+    }
+  };
+
   return (
     <div className="inline-flex items-center gap-1.5">
       <button
         type="button"
-        onClick={() => !present && onToggle()}
+        disabled={disabled}
+        onClick={() => choose(true)}
         className={cn(
-          'w-11 h-11 rounded-[12px] border text-xs font-extrabold flex items-center justify-center gap-0.5 cursor-pointer transition-colors',
-          present
+          'w-11 h-11 rounded-[12px] border text-xs font-extrabold flex items-center justify-center gap-0.5 cursor-pointer transition-colors disabled:opacity-40',
+          isPresent
             ? 'bg-[var(--present)] border-[var(--present)] text-white'
             : 'bg-white border-[var(--line)] text-[var(--mut)] hover:border-[var(--present)]/40'
         )}
         aria-label="Present"
       >
-        {present ? <LuCheck size={16} strokeWidth={3} /> : 'P'}
+        {isPresent ? <LuCheck size={16} strokeWidth={3} /> : 'P'}
       </button>
       <button
         type="button"
-        onClick={() => present && onToggle()}
+        disabled={disabled}
+        onClick={() => choose(false)}
         className={cn(
-          'w-11 h-11 rounded-[12px] border text-xs font-extrabold flex items-center justify-center gap-0.5 cursor-pointer transition-colors',
-          !present
+          'w-11 h-11 rounded-[12px] border text-xs font-extrabold flex items-center justify-center gap-0.5 cursor-pointer transition-colors disabled:opacity-40',
+          isAbsent
             ? 'bg-[var(--absent)] border-[var(--absent)] text-white'
             : 'bg-white border-[var(--line)] text-[var(--mut)] hover:border-[var(--absent)]/40'
         )}
         aria-label="Absent"
       >
-        {!present ? <LuCheck size={16} strokeWidth={3} /> : 'A'}
+        {isAbsent ? <LuCheck size={16} strokeWidth={3} /> : 'A'}
       </button>
     </div>
   );

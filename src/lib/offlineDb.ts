@@ -7,7 +7,22 @@ export interface SyncQueueItem {
   action: 'upsert' | 'delete';
   payload: unknown;
   createdAt: string;
+  clientUpdatedAt: string;
   attempts: number;
+  nextRetryAt?: string;
+  lastError?: string;
+}
+
+export interface SyncConflict {
+  id: string;
+  entityType: string;
+  entityId: string;
+  localUpdatedAt: string;
+  serverUpdatedAt: string;
+  localPayload: unknown;
+  serverPayload: unknown;
+  createdAt: string;
+  resolvedAt?: string;
 }
 
 export interface KvCacheEntry {
@@ -55,6 +70,7 @@ export interface PrimaryNurseryRecord {
 
 class SavannahOfflineDB extends Dexie {
   syncQueue!: Table<SyncQueueItem, string>;
+  conflicts!: Table<SyncConflict, string>;
   kvCache!: Table<KvCacheEntry, string>;
   lessonPlans!: Table<StoredLessonPlan, string>;
   primaryNurseryRecords!: Table<PrimaryNurseryRecord, string>;
@@ -67,40 +83,85 @@ class SavannahOfflineDB extends Dexie {
       lessonPlans: 'id, section, createdAt',
       primaryNurseryRecords: 'id, section, className, term',
     });
+    this.version(2).stores({
+      syncQueue: 'id, entityType, entityId, createdAt, nextRetryAt',
+      conflicts: 'id, entityType, entityId, createdAt',
+      kvCache: 'key, updatedAt',
+      lessonPlans: 'id, section, createdAt',
+      primaryNurseryRecords: 'id, section, className, term',
+    });
   }
 }
 
 export const offlineDb = new SavannahOfflineDB();
 
+const MAX_BACKOFF_MS = 60_000;
+
+function nextBackoffIso(attempts: number): string {
+  const delayMs = Math.min(Math.pow(2, attempts) * 2000, MAX_BACKOFF_MS);
+  return new Date(Date.now() + delayMs).toISOString();
+}
+
 export async function queueSyncMutation(
   entityType: string,
   entityId: string,
   action: 'upsert' | 'delete',
-  payload: unknown
+  payload: unknown,
+  clientUpdatedAt: string = new Date().toISOString()
 ): Promise<void> {
+  const now = new Date().toISOString();
   const item: SyncQueueItem = {
     id: `${entityType}:${entityId}:${Date.now()}`,
     entityType,
     entityId,
     action,
     payload,
-    createdAt: new Date().toISOString(),
+    createdAt: now,
+    clientUpdatedAt,
     attempts: 0,
   };
   try {
+    // Collapse older pending upserts for the same entity so only the latest local write is queued
+    const existing = await offlineDb.syncQueue
+      .where('entityId')
+      .equals(entityId)
+      .filter((row) => row.entityType === entityType && row.action === action)
+      .primaryKeys();
+    if (existing.length > 0) {
+      await offlineDb.syncQueue.bulkDelete(existing);
+    }
     await offlineDb.syncQueue.put(item);
   } catch {
     // IndexedDB unavailable in private browsing; ignore silently
   }
 }
 
-export async function flushSyncQueue(authToken: string | null): Promise<{ synced: number; remaining: number }> {
+export interface SyncFlushResult {
+  synced: number;
+  remaining: number;
+  conflicts: number;
+}
+
+export async function flushSyncQueue(
+  authToken: string | null,
+  force = false
+): Promise<SyncFlushResult> {
   if (!authToken || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     const remaining = await offlineDb.syncQueue.count().catch(() => 0);
-    return { synced: 0, remaining };
+    const conflicts = await offlineDb.conflicts.count().catch(() => 0);
+    return { synced: 0, remaining, conflicts };
   }
-  const pending = await offlineDb.syncQueue.orderBy('createdAt').limit(100).toArray();
-  if (pending.length === 0) return { synced: 0, remaining: 0 };
+
+  const nowIso = new Date().toISOString();
+  const allPending = await offlineDb.syncQueue.orderBy('createdAt').limit(100).toArray();
+  const ready = force
+    ? allPending
+    : allPending.filter((item) => !item.nextRetryAt || item.nextRetryAt <= nowIso);
+
+  if (ready.length === 0) {
+    const conflicts = await offlineDb.conflicts.count().catch(() => 0);
+    return { synced: 0, remaining: allPending.length, conflicts };
+  }
 
   try {
     const res = await fetch('/api/sync', {
@@ -110,27 +171,113 @@ export async function flushSyncQueue(authToken: string | null): Promise<{ synced
         Authorization: `Bearer ${authToken}`,
       },
       body: JSON.stringify({
-        items: pending.map((p) => ({
+        items: ready.map((p) => ({
           id: p.id,
           entityType: p.entityType,
           entityId: p.entityId,
           action: p.action,
+          clientUpdatedAt: p.clientUpdatedAt || p.createdAt,
           payload: p.payload,
         })),
       }),
     });
+
     if (!res.ok) {
-      return { synced: 0, remaining: pending.length };
+      // Exponential backoff for retryable server failures
+      await Promise.all(
+        ready.map((item) =>
+          offlineDb.syncQueue.update(item.id, {
+            attempts: item.attempts + 1,
+            nextRetryAt: nextBackoffIso(item.attempts + 1),
+            lastError: `HTTP ${res.status}`,
+          })
+        )
+      );
+      const conflicts = await offlineDb.conflicts.count().catch(() => 0);
+      return { synced: 0, remaining: allPending.length, conflicts };
     }
-    const data = (await res.json()) as { acceptedIds?: string[] };
+
+    const data = (await res.json()) as {
+      acceptedIds?: string[];
+      conflicts?: Array<{
+        id: string;
+        entityType: string;
+        entityId: string;
+        localUpdatedAt: string;
+        serverUpdatedAt: string;
+        localPayload: unknown;
+        serverPayload: unknown;
+      }>;
+    };
+
     const accepted = data.acceptedIds ?? [];
+    const serverConflicts = data.conflicts ?? [];
+
+    if (serverConflicts.length > 0) {
+      const conflictRows: SyncConflict[] = serverConflicts.map((c) => ({
+        id: `conflict:${c.entityType}:${c.entityId}:${Date.now()}`,
+        entityType: c.entityType,
+        entityId: c.entityId,
+        localUpdatedAt: c.localUpdatedAt,
+        serverUpdatedAt: c.serverUpdatedAt,
+        localPayload: c.localPayload,
+        serverPayload: c.serverPayload,
+        createdAt: new Date().toISOString(),
+      }));
+      await offlineDb.conflicts.bulkPut(conflictRows);
+      // Remove conflicted queue entries only AFTER preserving the local copy in `conflicts`
+      await offlineDb.syncQueue.bulkDelete(serverConflicts.map((c) => c.id));
+    }
+
     if (accepted.length > 0) {
       await offlineDb.syncQueue.bulkDelete(accepted);
     }
+
     const remaining = await offlineDb.syncQueue.count();
-    return { synced: accepted.length, remaining };
+    const conflicts = await offlineDb.conflicts.count();
+    return { synced: accepted.length, remaining, conflicts };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Network error';
+    await Promise.all(
+      ready.map((item) =>
+        offlineDb.syncQueue.update(item.id, {
+          attempts: item.attempts + 1,
+          nextRetryAt: nextBackoffIso(item.attempts + 1),
+          lastError: msg,
+        })
+      )
+    );
+    const conflicts = await offlineDb.conflicts.count().catch(() => 0);
+    return { synced: 0, remaining: allPending.length, conflicts };
+  }
+}
+
+export async function getSyncSummary(): Promise<{ pending: number; conflicts: number; maxAttempts: number }> {
+  try {
+    const [items, conflicts] = await Promise.all([
+      offlineDb.syncQueue.toArray(),
+      offlineDb.conflicts.count(),
+    ]);
+    const maxAttempts = items.reduce((m, it) => Math.max(m, it.attempts), 0);
+    return { pending: items.length, conflicts, maxAttempts };
   } catch {
-    return { synced: 0, remaining: pending.length };
+    return { pending: 0, conflicts: 0, maxAttempts: 0 };
+  }
+}
+
+export async function listSyncConflicts(): Promise<SyncConflict[]> {
+  try {
+    return await offlineDb.conflicts.orderBy('createdAt').reverse().toArray();
+  } catch {
+    return [];
+  }
+}
+
+export async function dismissSyncConflict(id: string): Promise<void> {
+  try {
+    await offlineDb.conflicts.delete(id);
+  } catch {
+    // ignore
   }
 }
 

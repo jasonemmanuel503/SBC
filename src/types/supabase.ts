@@ -373,6 +373,30 @@ export interface Database {
         };
         Returns: Json;
       };
+      send_mark_sheet_snapshot: {
+        Args: {
+          p_class_id: string;
+          p_subject_id: string;
+          p_evaluation_id: string;
+        };
+        Returns: Json;
+      };
+      save_attendance_session_with_audit: {
+        Args: {
+          p_class_id: string;
+          p_subject_id: string;
+          p_session_date: string;
+          p_period_id: string;
+          p_records: Json;
+        };
+        Returns: Json;
+      };
+      submit_lessons_to_admin: {
+        Args: {
+          p_period_month: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

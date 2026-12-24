@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -9,10 +9,13 @@ import {
   LuClock,
   LuPhone,
 } from 'react-icons/lu';
-import type { ClassRoom, LessonLog, StaffMember, Subject } from '@/types/domain';
+import type { ClassRoom, LessonLog, RateCard, StaffMember, Subject } from '@/types/domain';
 import { directoryService } from '@/services/schoolApi';
 import { lessonService } from '@/services/academicApi';
-import { formatFcfa } from '@/lib/format';
+import { financeService } from '@/services/financeApi';
+import { formatFcfa, formatMonthLabel } from '@/lib/format';
+import { computeTeacherPayEstimate } from '@/lib/teacherPay';
+import { getDoualaDateIso } from '@/lib/tz';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Card, KpiCard } from '@/components/ui/primitives';
@@ -20,29 +23,56 @@ import { Badge, Card, KpiCard } from '@/components/ui/primitives';
 export function TeacherHomePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { session } = useAppStore();
+  const { session, school, language } = useAppStore();
   const [teacher, setTeacher] = useState<StaffMember | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [lessons, setLessons] = useState<LessonLog[]>([]);
+  const [rateCards, setRateCards] = useState<RateCard[]>([]);
+
+  const currentMonth = getDoualaDateIso().slice(0, 7);
 
   useEffect(() => {
-    const uid = session?.userId === 'st-01' ? 'st-01' : 'st-01';
+    const uid = session?.userId || 'st-01';
     void Promise.all([
       directoryService.getStaff(uid),
+      directoryService.getStaff('st-01'),
       directoryService.listSubjects(),
       directoryService.listClasses(),
-      lessonService.listLessons(uid),
-    ]).then(([st, subs, cls, les]) => {
-      setTeacher(st ?? null);
+      financeService.listRateCards(),
+    ]).then(([matched, fallback, subs, cls, cards]) => {
+      const effectiveTeacher = matched ?? fallback ?? null;
+      setTeacher(effectiveTeacher);
       setSubjects(subs);
       setClasses(cls);
-      setLessons(les);
+      setRateCards(cards);
+      if (effectiveTeacher) {
+        void lessonService.listLessons(effectiveTeacher.id).then(setLessons);
+      }
     });
   }, [session?.userId]);
 
-  const taughtPeriods = lessons.reduce((sum, l) => sum + l.periodCodes.length, 0);
-  const contractPeriods = teacher?.monthlyContractPeriods ?? 36;
+  const monthLessons = useMemo(
+    () => lessons.filter((l) => l.date.slice(0, 7) === currentMonth),
+    [lessons, currentMonth]
+  );
+  // Fall back to all logged lessons if demo dataset dates sit in a different month
+  const activeLessons = monthLessons.length > 0 ? monthLessons : lessons;
+  const taughtPeriods = activeLessons.reduce((sum, l) => sum + l.periodCodes.length, 0);
+
+  const payEstimate = useMemo(
+    () =>
+      computeTeacherPayEstimate({
+        teacher,
+        rateCards,
+        taughtPeriods,
+        extraPeriodRule: school.extraPeriodRule,
+        defaultExtraRate: school.extraPeriodDefaultRate,
+      }),
+    [teacher, rateCards, taughtPeriods, school.extraPeriodRule, school.extraPeriodDefaultRate]
+  );
+
+  const contractPeriods = payEstimate.contractPeriods || teacher?.monthlyContractPeriods || 36;
   const teacherSubjects = subjects.filter((s) => teacher?.subjectIds.includes(s.id));
   const assignedClassesCount = teacher?.assignments.length ?? classes.length;
 
@@ -76,7 +106,7 @@ export function TeacherHomePage() {
   return (
     <AppShell title={t('nav.home')}>
       <div className="flex flex-col gap-4">
-        {/* Profile card matching 04-teacher-home.png */}
+        {/* Profile card */}
         <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-full bg-[var(--tint)] text-[var(--p)] font-extrabold text-base flex items-center justify-center shrink-0">
@@ -90,7 +120,7 @@ export function TeacherHomePage() {
                 <LuPhone size={12} /> {teacher?.phone ?? session?.phone}
               </div>
               <div className="text-xs text-[var(--mut)] mt-0.5">
-                {teacher?.qualification ?? 'MSc Computer Science'} · {teacher?.contractType ?? 'Permanent'} teacher
+                {teacher?.qualification ?? '—'} · {teacher?.contractType ?? 'Permanent'} teacher
               </div>
             </div>
           </div>
@@ -103,7 +133,7 @@ export function TeacherHomePage() {
           </div>
         </Card>
 
-        {/* Pending payment hero card */}
+        {/* Live pending payment estimate hero card */}
         <button
           type="button"
           onClick={() => navigate('/app/teacher/pay')}
@@ -111,17 +141,17 @@ export function TeacherHomePage() {
         >
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs text-white/80 font-medium">
-              {t('teacher.pendingPayment')} · December 2026
+              {t('teacher.pendingPayment')} · {formatMonthLabel(currentMonth, language)}
             </span>
             <span className="px-3 py-1 rounded-full bg-[var(--ambt)] text-[var(--amb)] text-[11px] font-bold whitespace-nowrap">
               {t('teacher.awaitingApproval')}
             </span>
           </div>
           <div className="text-[28px] sm:text-[32px] font-extrabold tracking-tight tabular-nums leading-tight">
-            {formatFcfa(190000)}
+            {formatFcfa(payEstimate.netPay)}
           </div>
           <div className="text-xs text-white/80">
-            180,000 base + 4 extra periods × 2,500
+            {payEstimate.formulaLabel}
           </div>
         </button>
 
@@ -129,7 +159,11 @@ export function TeacherHomePage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <KpiCard
             icon={<LuClock size={18} />}
-            value={`${taughtPeriods} / ${contractPeriods}P`}
+            value={
+              payEstimate.contractType === 'Part-time'
+                ? `${taughtPeriods}P`
+                : `${taughtPeriods} / ${contractPeriods}P`
+            }
             label={t('teacher.periodsTaughtMonth')}
             onClick={() => navigate('/app/teacher/statistics')}
           />
