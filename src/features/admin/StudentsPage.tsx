@@ -23,6 +23,9 @@ export function StudentsPage() {
   // Registration modal
   const [regOpen, setRegOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<{ student: Student; parent: ParentAccount; isNewParent: boolean } | null>(null);
+  const [managing, setManaging] = useState<Student | null>(null);
+  const [editClassId, setEditClassId] = useState('');
+  const [editStatus, setEditStatus] = useState<Student['status']>('Active');
   const [fullName, setFullName] = useState('');
   const [dob, setDob] = useState('2012-05-14');
   const [pob, setPob] = useState('Ngaoundéré');
@@ -144,7 +147,15 @@ export function StudentsPage() {
                     {filteredStudents.map((st) => {
                       const pr = parentMap.get(st.parentId);
                       return (
-                        <tr key={st.id} className="border-b border-[var(--line)] last:border-b-0 text-sm">
+                        <tr
+                          key={st.id}
+                          onClick={() => {
+                            setManaging(st);
+                            setEditClassId(st.classId);
+                            setEditStatus(st.status);
+                          }}
+                          className="border-b border-[var(--line)] last:border-b-0 text-sm hover:bg-[var(--bg)]/60 cursor-pointer"
+                        >
                           <td className="py-3 px-4 font-bold text-[var(--ink)]">{st.fullName}</td>
                           <td className="py-3 px-4 text-xs font-mono text-[var(--mut)]">{st.matricule}</td>
                           <td className="py-3 px-4 text-xs font-semibold">{classMap.get(st.classId)}</td>
@@ -320,6 +331,51 @@ export function StudentsPage() {
                 : `Automatically linked to existing parent ${confirmation.parent.fullName} (${confirmation.parent.code}).`}
             </div>
             <Button fullWidth onClick={() => setConfirmation(null)}>Done</Button>
+          </div>
+        )}
+      </Overlay>
+      {/* Manage student (class transfer / deactivate) */}
+      <Overlay
+        open={Boolean(managing)}
+        onClose={() => setManaging(null)}
+        title={managing?.fullName}
+        subtitle={managing?.matricule}
+        maxWidth="max-w-sm"
+      >
+        {managing && (
+          <div className="flex flex-col gap-3">
+            <OptionPicker
+              label="Assigned class"
+              value={editClassId}
+              onChange={setEditClassId}
+              options={classes.map((c) => ({ value: c.id, label: c.name }))}
+            />
+            <OptionPicker
+              label="Enrollment status"
+              value={editStatus}
+              onChange={(v) => setEditStatus(v as Student['status'])}
+              options={[
+                { value: 'Active', label: 'Active' },
+                { value: 'Transferred', label: 'Transferred' },
+                { value: 'Graduated', label: 'Graduated' },
+              ]}
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setManaging(null)}>{t('common.cancel')}</Button>
+              <Button
+                onClick={async () => {
+                  await directoryService.updateStudent(managing.id, {
+                    classId: editClassId,
+                    status: editStatus,
+                  });
+                  setManaging(null);
+                  load();
+                  showToast('Student record updated.');
+                }}
+              >
+                Save changes
+              </Button>
+            </div>
           </div>
         )}
       </Overlay>

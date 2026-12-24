@@ -1,6 +1,7 @@
 import type {
   ClassRoom,
   ParentAccount,
+  PeriodSlot,
   RoleDefinition,
   School,
   StaffMember,
@@ -9,6 +10,7 @@ import type {
 } from '@/types/domain';
 import { normalizeCmPhone, phoneDigits } from '@/lib/format';
 import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
+import { apiFetch } from '@/lib/apiClient';
 import { db, delay } from '@/services/mock/db';
 import { DEFAULT_TIMETABLE } from '@/services/mock/seed';
 
@@ -58,17 +60,38 @@ export const schoolService = {
     if (clean.length < 2 || clean.length > 6) return false;
     return !db.schools.some((s) => s.abbr.toUpperCase() === clean);
   },
-  createSchool(input: {
+  async createSchool(input: {
     name: string;
     abbr: string;
     town: string;
     region: string;
     principalName: string;
     principalPhone: string;
+    sponsors?: { name: string; phone: string }[];
   }): Promise<School> {
     const abbr = input.abbr.trim().toUpperCase();
-    const id = `sch-${Date.now()}`;
-    const setupCode = `${abbr}-${Math.floor(1000 + Math.random() * 8999)}`;
+    let id = `sch-${Date.now()}`;
+    let setupCode = `${abbr}-${Math.floor(1000 + Math.random() * 8999)}`;
+
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('create_tenant_school', {
+        p_name: input.name.trim(),
+        p_abbr: abbr,
+        p_town: input.town.trim(),
+        p_region: input.region.trim(),
+        p_principal_name: input.principalName.trim(),
+        p_principal_phone: normalizeCmPhone(input.principalPhone),
+        p_sections: ['secondary'],
+      });
+      if (!error && data && typeof data === 'object' && !Array.isArray(data)) {
+        const res = data as { school_id?: string; setup_code?: string };
+        if (res.school_id) id = res.school_id;
+        if (res.setup_code) setupCode = res.setup_code;
+      } else if (error) {
+        throw new Error(error.message);
+      }
+    }
+
     const newSchool: School = {
       id,
       name: input.name.trim(),
@@ -114,21 +137,42 @@ export const schoolService = {
       timetable: structuredClone(DEFAULT_TIMETABLE),
       sectionsEnabled: ['secondary'],
       status: 'setup',
-      createdAt: '2026-12-17',
+      createdAt: new Date().toISOString().slice(0, 10),
       principalName: input.principalName.trim(),
       principalPhone: normalizeCmPhone(input.principalPhone),
       setupCode,
       studentCount: 0,
-      staffCount: 1,
+      staffCount: 1 + (input.sponsors?.length ?? 0),
     };
     db.schools.push(newSchool);
-    return delay(structuredClone(newSchool), 150);
+    return delay(structuredClone(newSchool), 120);
   },
-  resetPrincipalPin(schoolId: string): Promise<string> {
+  async resetPrincipalPin(schoolId: string): Promise<string> {
     const s = db.schools.find((x) => x.id === schoolId);
-    const code = `${s?.abbr ?? 'SCH'}-${Math.floor(1000 + Math.random() * 8999)}`;
+    let code = `${s?.abbr ?? 'SCH'}-${Math.floor(1000 + Math.random() * 8999)}`;
+    if (s?.principalPhone) {
+      const res = await apiFetch('/api/auth/activation-code', {
+        method: 'POST',
+        body: JSON.stringify({ phone: s.principalPhone }),
+      }).catch(() => null);
+      if (res?.ok) {
+        const json = (await res.json().catch(() => null)) as { code?: string } | null;
+        if (json?.code) code = `${s.abbr}-${json.code}`;
+      }
+    }
     if (s) s.setupCode = code;
-    return delay(code, 120);
+    return delay(code, 90);
+  },
+  saveTimetablePeriod(period: PeriodSlot): Promise<PeriodSlot[]> {
+    const list = db.schools[0].timetable;
+    const idx = list.findIndex((p) => p.id === period.id);
+    if (idx === -1) list.push(period);
+    else list[idx] = period;
+    return delay(structuredClone(list), 80);
+  },
+  deleteTimetablePeriod(id: string): Promise<PeriodSlot[]> {
+    db.schools[0].timetable = db.schools[0].timetable.filter((p) => p.id !== id);
+    return delay(structuredClone(db.schools[0].timetable), 80);
   },
 };
 
@@ -136,8 +180,64 @@ export const directoryService = {
   listClasses(): Promise<ClassRoom[]> {
     return delay(structuredClone(db.classes));
   },
+  createClass(input: Omit<ClassRoom, 'id' | 'schoolId'>): Promise<ClassRoom> {
+    const cls: ClassRoom = {
+      ...input,
+      id: `cls-${Date.now()}`,
+      schoolId: db.schools[0].id,
+    };
+    db.classes.push(cls);
+    return delay(structuredClone(cls), 90);
+  },
+  updateClass(id: string, patch: Partial<ClassRoom>): Promise<ClassRoom | undefined> {
+    const idx = db.classes.findIndex((c) => c.id === id);
+    if (idx === -1) return delay(undefined);
+    db.classes[idx] = { ...db.classes[idx], ...patch };
+    return delay(structuredClone(db.classes[idx]), 90);
+  },
+  deleteClass(id: string): Promise<boolean> {
+    const before = db.classes.length;
+    db.classes = db.classes.filter((c) => c.id !== id);
+    return delay(db.classes.length < before, 90);
+  },
   listSubjects(): Promise<Subject[]> {
     return delay(structuredClone(db.subjects));
+  },
+  createSubject(input: Omit<Subject, 'id' | 'schoolId'>): Promise<Subject> {
+    const subj: Subject = {
+      ...input,
+      id: `sub-${Date.now()}`,
+      schoolId: db.schools[0].id,
+    };
+    db.subjects.push(subj);
+    return delay(structuredClone(subj), 90);
+  },
+  updateSubject(id: string, patch: Partial<Subject>): Promise<Subject | undefined> {
+    const idx = db.subjects.findIndex((s) => s.id === id);
+    if (idx === -1) return delay(undefined);
+    db.subjects[idx] = { ...db.subjects[idx], ...patch };
+    return delay(structuredClone(db.subjects[idx]), 90);
+  },
+  deleteSubject(id: string): Promise<boolean> {
+    const before = db.subjects.length;
+    db.subjects = db.subjects.filter((s) => s.id !== id);
+    return delay(db.subjects.length < before, 90);
+  },
+  assignTeacherToClassSubject(
+    staffId: string,
+    assignment: { subjectId: string; classId: string; periodsPerWeek: number }
+  ): Promise<StaffMember | undefined> {
+    const staff = db.staff.find((s) => s.id === staffId);
+    if (!staff) return delay(undefined);
+    const existing = staff.assignments.find(
+      (a) => a.subjectId === assignment.subjectId && a.classId === assignment.classId
+    );
+    if (existing) {
+      existing.periodsPerWeek = assignment.periodsPerWeek;
+    } else {
+      staff.assignments.push(assignment);
+    }
+    return delay(structuredClone(staff), 90);
   },
   listStaff(): Promise<StaffMember[]> {
     return delay(structuredClone(db.staff));
@@ -145,28 +245,78 @@ export const directoryService = {
   getStaff(id: string): Promise<StaffMember | undefined> {
     return delay(structuredClone(db.staff.find((s) => s.id === id)));
   },
-  createStaff(input: Omit<StaffMember, 'id' | 'code' | 'schoolId' | 'activated' | 'status' | 'joinedOn'>): Promise<StaffMember> {
+  async createStaff(
+    input: Omit<StaffMember, 'id' | 'code' | 'schoolId' | 'activated' | 'status' | 'joinedOn'>
+  ): Promise<StaffMember> {
     const isSponsor = input.roles.includes('sponsor') || input.roles.includes('treasury');
     const prefix = isSponsor ? db.schools[0].idFormats.sponsorPrefix : db.schools[0].idFormats.staffPrefix;
     const seq = String(db.staff.length + 1).padStart(4, '0');
+    let id = `st-${Date.now()}`;
+    let code = `${prefix}${seq}`;
+    const phone = normalizeCmPhone(input.phone) || input.phone;
+
+    if (isSupabaseConfigured && supabase) {
+      const empType =
+        input.contractType === 'Part-time'
+          ? 'part_time'
+          : input.contractType === 'Admin'
+          ? 'administration'
+          : 'permanent';
+      const { data, error } = await supabase.rpc('create_staff_member', {
+        p_full_name: input.fullName,
+        p_phone: phone,
+        p_education_level: input.qualification || '',
+        p_employment_type: empType,
+        p_role_keys: input.roles,
+        p_photo_path: input.photoDataUrl || null,
+      });
+      if (!error && data && typeof data === 'object' && !Array.isArray(data)) {
+        const res = data as { profile_id?: string; display_id?: string };
+        if (res.profile_id) id = res.profile_id;
+        if (res.display_id) code = res.display_id;
+      } else if (error) {
+        throw new Error(error.message);
+      }
+    }
+
     const member: StaffMember = {
       ...input,
-      id: `st-${Date.now()}`,
+      id,
       schoolId: db.schools[0].id,
-      code: `${prefix}${seq}`,
-      phone: normalizeCmPhone(input.phone),
+      code,
+      phone,
       activated: false,
       status: 'Active',
-      joinedOn: '2026-12-17',
+      joinedOn: new Date().toISOString().slice(0, 10),
     };
     db.staff.unshift(member);
-    return delay(structuredClone(member), 140);
+    return delay(structuredClone(member), 100);
   },
   updateStaff(id: string, patch: Partial<StaffMember>): Promise<StaffMember | undefined> {
     const idx = db.staff.findIndex((s) => s.id === id);
     if (idx === -1) return delay(undefined);
     db.staff[idx] = { ...db.staff[idx], ...patch };
-    return delay(structuredClone(db.staff[idx]), 100);
+    return delay(structuredClone(db.staff[idx]), 90);
+  },
+  async resetStaffPin(staff: StaffMember): Promise<{ code: string; source: 'supabase' | 'server' | 'preview' }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.functions.invoke('reset-pin', {
+        body: { targetProfileId: staff.id },
+      });
+      if (!error && data?.oneTimeCode) {
+        return { code: String(data.oneTimeCode), source: 'supabase' };
+      }
+    }
+    const res = await apiFetch('/api/auth/activation-code', {
+      method: 'POST',
+      body: JSON.stringify({ phone: staff.phone }),
+    }).catch(() => null);
+    if (res?.ok) {
+      const json = (await res.json().catch(() => null)) as { code?: string } | null;
+      if (json?.code) return { code: json.code, source: 'server' };
+    }
+    const preview = String(Math.floor(1000 + Math.random() * 8999));
+    return { code: preview, source: 'preview' };
   },
   listRoles(): Promise<RoleDefinition[]> {
     return delay(structuredClone(db.roles));
@@ -200,6 +350,12 @@ export const directoryService = {
   listStudents(): Promise<Student[]> {
     return delay(structuredClone(db.students));
   },
+  updateStudent(id: string, patch: Partial<Student>): Promise<Student | undefined> {
+    const idx = db.students.findIndex((s) => s.id === id);
+    if (idx === -1) return delay(undefined);
+    db.students[idx] = { ...db.students[idx], ...patch };
+    return delay(structuredClone(db.students[idx]), 90);
+  },
   listParents(): Promise<ParentAccount[]> {
     return delay(structuredClone(db.parents));
   },
@@ -211,7 +367,22 @@ export const directoryService = {
     const childCount = db.students.filter((s) => s.parentId === parent.id).length;
     return { parent: structuredClone(parent), childCount };
   },
-  registerStudent(input: {
+  async lookupParentHint(phone: string): Promise<{ exists: boolean; fullName?: string; childCount?: number }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('lookup_parent_hint', { p_phone: phone });
+      if (!error && data && typeof data === 'object' && !Array.isArray(data)) {
+        const res = data as { exists?: boolean; full_name?: string; child_count?: number };
+        if (res.exists) {
+          return { exists: true, fullName: res.full_name, childCount: res.child_count ?? 0 };
+        }
+        return { exists: false };
+      }
+    }
+    const local = this.findParentByPhone(phone);
+    if (!local) return { exists: false };
+    return { exists: true, fullName: local.parent.fullName, childCount: local.childCount };
+  },
+  async registerStudent(input: {
     fullName: string;
     dob: string;
     pob: string;
@@ -225,7 +396,65 @@ export const directoryService = {
     parentPhone: string;
     address: string;
   }): Promise<{ student: Student; parent: ParentAccount; isNewParent: boolean }> {
-    const normalizedPhone = normalizeCmPhone(input.parentPhone);
+    const normalizedPhone = normalizeCmPhone(input.parentPhone) || input.parentPhone;
+
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('register_student_with_parent', {
+        p_full_name: input.fullName,
+        p_dob: input.dob,
+        p_pob: input.pob,
+        p_gender: input.gender,
+        p_class_id: input.classId,
+        p_registered_on: input.registeredOn,
+        p_gov_matricule: input.govMatricule,
+        p_previous_school: input.previousSchool,
+        p_previous_average: input.previousAverage,
+        p_parent_name: input.parentName,
+        p_parent_phone: normalizedPhone,
+        p_address: input.address,
+      });
+      if (error) throw new Error(error.message);
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        const res = data as {
+          student_id: string;
+          display_id: string;
+          parent_id: string;
+          parent_code: string;
+          parent_name: string;
+          parent_phone: string;
+          is_new_parent: boolean;
+        };
+        const parent: ParentAccount = {
+          id: res.parent_id,
+          schoolId: db.schools[0].id,
+          code: res.parent_code,
+          fullName: res.parent_name,
+          phone: res.parent_phone,
+          address: input.address.trim(),
+          activated: false,
+          status: res.is_new_parent ? 'Invitation pending' : 'Active',
+        };
+        const student: Student = {
+          id: res.student_id,
+          schoolId: db.schools[0].id,
+          matricule: res.display_id,
+          fullName: input.fullName.trim(),
+          dob: input.dob,
+          pob: input.pob.trim(),
+          gender: input.gender,
+          classId: input.classId,
+          registeredOn: input.registeredOn,
+          govMatricule: input.govMatricule.trim(),
+          previousSchool: input.previousSchool.trim(),
+          previousAverage: input.previousAverage,
+          parentId: parent.id,
+          address: input.address.trim(),
+          status: 'Active',
+        };
+        return { student, parent, isNewParent: res.is_new_parent };
+      }
+    }
+
     const digits = phoneDigits(normalizedPhone);
     let parent = db.parents.find((p) => phoneDigits(p.phone) === digits);
     let isNewParent = false;
@@ -266,7 +495,7 @@ export const directoryService = {
     };
     db.students.unshift(student);
 
-    // Also create default fee installments for the new student
+    // Create default fee installments for the new student
     const cls = db.classes.find((c) => c.id === input.classId) ?? db.classes[0];
     const t1 = Math.round(cls.annualFee * 0.4);
     const t2 = Math.round(cls.annualFee * 0.35);

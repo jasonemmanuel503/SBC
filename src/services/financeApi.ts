@@ -1,15 +1,61 @@
 import type { FeeInstallment, PaymentRecord, PayrollLine, RateCard } from '@/types/domain';
 import { db, delay } from '@/services/mock/db';
 
+export interface TeacherRateHistoryEntry {
+  id: string;
+  teacherId: string;
+  rateCardId: string;
+  overrideBaseSalary?: number;
+  overrideExtraRate?: number;
+  effectiveFrom: string;
+  createdAt: string;
+}
+
+const rateHistory: TeacherRateHistoryEntry[] = [];
+
 export const financeService = {
   listRateCards(): Promise<RateCard[]> {
     return delay(structuredClone(db.rateCards));
+  },
+  createRateCard(input: Omit<RateCard, 'id' | 'schoolId'>): Promise<RateCard> {
+    const card: RateCard = {
+      ...input,
+      id: `rc-${Date.now()}`,
+      schoolId: db.schools[0].id,
+    };
+    db.rateCards.push(card);
+    return delay(structuredClone(card), 90);
   },
   updateRateCard(id: string, patch: Partial<RateCard>): Promise<RateCard | undefined> {
     const idx = db.rateCards.findIndex((r) => r.id === id);
     if (idx === -1) return delay(undefined);
     db.rateCards[idx] = { ...db.rateCards[idx], ...patch };
     return delay(structuredClone(db.rateCards[idx]), 100);
+  },
+  assignTeacherRate(input: {
+    teacherId: string;
+    rateCardId: string;
+    overrideBaseSalary?: number;
+    overrideExtraRate?: number;
+    effectiveFrom: string;
+  }): Promise<TeacherRateHistoryEntry> {
+    const staff = db.staff.find((s) => s.id === input.teacherId);
+    if (staff) {
+      staff.rateCardId = input.rateCardId;
+      staff.overrideBaseSalary = input.overrideBaseSalary;
+      staff.overrideExtraRate = input.overrideExtraRate;
+    }
+    const entry: TeacherRateHistoryEntry = {
+      id: `trh-${Date.now()}`,
+      ...input,
+      createdAt: new Date().toISOString(),
+    };
+    rateHistory.unshift(entry);
+    return delay(structuredClone(entry), 100);
+  },
+  listTeacherRateHistory(teacherId?: string): Promise<TeacherRateHistoryEntry[]> {
+    const items = teacherId ? rateHistory.filter((h) => h.teacherId === teacherId) : rateHistory;
+    return delay(structuredClone(items));
   },
   listPayroll(month = '2026-12'): Promise<PayrollLine[]> {
     return delay(structuredClone(db.payroll.filter((p) => p.month === month)));

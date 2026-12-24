@@ -19,6 +19,8 @@ export function PlatformSchoolsPage() {
   const [region, setRegion] = useState('');
   const [principalName, setPrincipalName] = useState('');
   const [principalPhone, setPrincipalPhone] = useState('+237 6 ');
+  const [sponsorName, setSponsorName] = useState('');
+  const [sponsorPhone, setSponsorPhone] = useState('+237 6 ');
 
   const load = () => {
     void schoolService.listSchools().then(setSchools);
@@ -43,6 +45,9 @@ export function PlatformSchoolsPage() {
       region: region || 'Centre',
       principalName: principalName || 'Principal',
       principalPhone,
+      sponsors: sponsorName.trim()
+        ? [{ name: sponsorName.trim(), phone: normalizeCmPhone(sponsorPhone) || sponsorPhone }]
+        : undefined,
     });
     setOpen(false);
     setName('');
@@ -51,6 +56,8 @@ export function PlatformSchoolsPage() {
     setRegion('');
     setPrincipalName('');
     setPrincipalPhone('+237 6 ');
+    setSponsorName('');
+    setSponsorPhone('+237 6 ');
     showToast(`Created ${created.name} (${created.abbr}) · Setup code: ${created.setupCode}`);
     load();
   };
@@ -144,6 +151,18 @@ export function PlatformSchoolsPage() {
               onBlur={() => setPrincipalPhone(normalizeCmPhone(principalPhone) || principalPhone)}
             />
           </Field>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Sponsor name (optional)">
+              <TextInput value={sponsorName} onChange={(e) => setSponsorName(e.target.value)} placeholder="e.g. Mme. Amina" />
+            </Field>
+            <Field label="Sponsor phone (optional)">
+              <TextInput
+                value={sponsorPhone}
+                onChange={(e) => setSponsorPhone(e.target.value)}
+                onBlur={() => setSponsorPhone(normalizeCmPhone(sponsorPhone) || sponsorPhone)}
+              />
+            </Field>
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="submit" disabled={!abbrFree}>Create school</Button>

@@ -5,6 +5,7 @@ import type { RoleKey, StaffDocument, StaffMember, Subject } from '@/types/domai
 import { directoryService } from '@/services/schoolApi';
 import { ROLE_LABELS } from '@/lib/roleConfig';
 import { normalizeCmPhone } from '@/lib/format';
+import { uploadSchoolAsset } from '@/lib/imageUpload';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, FilterChip } from '@/components/ui/primitives';
@@ -20,7 +21,9 @@ export function StaffPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'missing_docs'>('all');
   const [selected, setSelected] = useState<StaffMember | null>(null);
+  const [resetCodeInfo, setResetCodeInfo] = useState<{ code: string; source: string } | null>(null);
 
   // 3-step Add Staff Wizard
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -51,18 +54,28 @@ export function StaffPage() {
       m.code.toLowerCase().includes(query.toLowerCase()) ||
       m.phone.includes(query);
     const matchesRole = roleFilter === 'all' || m.roles.includes(roleFilter as RoleKey);
-    return matchesQ && matchesRole;
+    const matchesStatus =
+      statusFilter === 'all'
+        ? true
+        : statusFilter === 'pending'
+        ? !m.activated
+        : m.documents.length === 0;
+    return matchesQ && matchesRole && matchesStatus;
   });
 
-  const handlePhotoUpload = (file: File | undefined) => {
+  const handlePhotoUpload = async (file: File | undefined) => {
     if (!file) return;
-    if (file.size > 1024 * 1024) {
-      showToast('Photo must be smaller than 1 MB.');
-      return;
+    try {
+      const uploaded = await uploadSchoolAsset({
+        bucket: 'staff-photos',
+        schoolId: staff[0]?.schoolId || 'sch-sbc',
+        file,
+      });
+      setPhotoDataUrl(uploaded.previewUrl);
+      showToast(uploaded.storedRemotely ? 'Photo uploaded.' : 'Photo resized under 1 MB.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Photo must be smaller than 1 MB.');
     }
-    const reader = new FileReader();
-    reader.onload = () => setPhotoDataUrl(String(reader.result));
-    reader.readAsDataURL(file);
   };
 
   const handleAddDoc = (file: File | undefined) => {
@@ -129,6 +142,12 @@ export function StaffPage() {
               {ROLE_LABELS[r][language]}
             </FilterChip>
           ))}
+          <FilterChip active={statusFilter === 'pending'} onClick={() => setStatusFilter(statusFilter === 'pending' ? 'all' : 'pending')}>
+            Pending activation
+          </FilterChip>
+          <FilterChip active={statusFilter === 'missing_docs'} onClick={() => setStatusFilter(statusFilter === 'missing_docs' ? 'all' : 'missing_docs')}>
+            Missing docs
+          </FilterChip>
         </div>
 
         <Card className="p-0 overflow-hidden">
@@ -148,7 +167,7 @@ export function StaffPage() {
                 {filtered.map((m) => (
                   <tr
                     key={m.id}
-                    onClick={() => setSelected(m)}
+                    onClick={() => { setResetCodeInfo(null); setSelected(m); }}
                     className="border-b border-[var(--line)] last:border-b-0 hover:bg-[var(--bg)]/60 cursor-pointer"
                   >
                     <td className="py-3 px-4">
@@ -225,13 +244,41 @@ export function StaffPage() {
                 </div>
               )}
             </div>
-            <Button
-              variant="secondary"
-              icon={<LuKeyRound size={15} />}
-              onClick={() => showToast(`WhatsApp PIN reset code prepared for ${selected.fullName}.`)}
-            >
-              Reset PIN (send WhatsApp code)
-            </Button>
+            {resetCodeInfo && (
+              <div className="rounded-[12px] border border-[#fde68a] bg-[var(--ambt)] px-3.5 py-2.5 text-xs text-[var(--amb)]">
+                One-time reset code: <span className="font-mono font-extrabold text-sm">{resetCodeInfo.code}</span>
+                <div className="text-[11px] opacity-80 mt-0.5">
+                  {resetCodeInfo.source === 'preview' ? 'Preview mode — share with staff only when testing locally.' : 'Expires in 24 hours. Audited.'}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                icon={<LuKeyRound size={15} />}
+                onClick={async () => {
+                  const res = await directoryService.resetStaffPin(selected);
+                  setResetCodeInfo(res);
+                  showToast(`One-time PIN reset code generated for ${selected.fullName}.`);
+                }}
+              >
+                Reset PIN (one-time code)
+              </Button>
+              <Button
+                variant={selected.status === 'Active' ? 'danger' : 'primary'}
+                onClick={async () => {
+                  const nextStatus = selected.status === 'Active' ? 'On leave' : 'Active';
+                  const updated = await directoryService.updateStaff(selected.id, { status: nextStatus });
+                  if (updated) {
+                    setSelected(updated);
+                    load();
+                    showToast(`${selected.fullName} marked ${nextStatus}.`);
+                  }
+                }}
+              >
+                {selected.status === 'Active' ? 'Disable / Pause' : 'Reactivate account'}
+              </Button>
+            </div>
           </div>
         )}
       </Overlay>

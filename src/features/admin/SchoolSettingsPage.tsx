@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { LuLock, LuUpload } from 'react-icons/lu';
 import type { AcademicPolicyConfig, PaletteKey, School } from '@/types/domain';
 import { PALETTE_PRESETS } from '@/lib/roleConfig';
+import { uploadSchoolAsset } from '@/lib/imageUpload';
 import { schoolService } from '@/services/schoolApi';
 import { DEFAULT_ACADEMIC_POLICY, useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
@@ -32,11 +33,19 @@ export function SchoolSettingsPage() {
     setDraft((prev) => ({ ...prev, header: { ...prev.header, [key]: value } }));
   };
 
-  const handleLogoUpload = (file: File | undefined) => {
+  const handleLogoUpload = async (file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setDraft((prev) => ({ ...prev, logoDataUrl: String(reader.result) }));
-    reader.readAsDataURL(file);
+    try {
+      const uploaded = await uploadSchoolAsset({
+        bucket: 'logos',
+        schoolId: draft.id,
+        file,
+      });
+      setDraft((prev) => ({ ...prev, logoDataUrl: uploaded.previewUrl }));
+      showToast(uploaded.storedRemotely ? 'Logo uploaded to cloud storage.' : 'Logo resized and ready (local preview).');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not process logo image.');
+    }
   };
 
   const handleSave = async () => {

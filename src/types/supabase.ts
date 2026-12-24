@@ -328,6 +328,51 @@ export interface Database {
           passed: boolean | null;
         }[];
       };
+      lookup_parent_hint: {
+        Args: { p_phone: string };
+        Returns: Json;
+      };
+      register_student_with_parent: {
+        Args: {
+          p_full_name: string;
+          p_dob: string;
+          p_pob: string;
+          p_gender: string;
+          p_class_id: string;
+          p_registered_on: string;
+          p_gov_matricule: string;
+          p_previous_school: string;
+          p_previous_average: number | null;
+          p_parent_name: string;
+          p_parent_phone: string;
+          p_address: string;
+        };
+        Returns: Json;
+      };
+      create_staff_member: {
+        Args: {
+          p_full_name: string;
+          p_phone: string;
+          p_education_level: string;
+          p_employment_type: string;
+          p_role_keys: string[];
+          p_photo_path?: string | null;
+          p_id_number?: string | null;
+        };
+        Returns: Json;
+      };
+      create_tenant_school: {
+        Args: {
+          p_name: string;
+          p_abbr: string;
+          p_town: string;
+          p_region: string;
+          p_principal_name: string;
+          p_principal_phone: string;
+          p_sections?: string[];
+        };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
