@@ -5,6 +5,7 @@ import { LuArrowLeft, LuArrowRight, LuHouse, LuLock, LuPhone } from 'react-icons
 import type { DemoAccount, RoleKey } from '@/types/domain';
 import { DEMO_ACCOUNTS, getHomePathForRole } from '@/lib/roleConfig';
 import { normalizeCmPhone, phoneDigits } from '@/lib/format';
+import { authService } from '@/services/authService';
 import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/components/ui/primitives';
 import { Field, TextInput } from '@/components/ui/forms';
@@ -50,34 +51,20 @@ export function LoginPage() {
     setError('');
     setSubmitting(true);
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: targetPhone, pin: targetPin }),
-      });
-      const json = (await res.json().catch(() => null)) as {
-        token?: string;
-        session?: Parameters<typeof login>[0];
-        error?: string;
-      } | null;
+      const { token, session } = await authService.login(targetPhone, targetPin);
+      const activeRole =
+        fallbackRole && session.roles.includes(fallbackRole)
+          ? fallbackRole
+          : session.activeRole;
 
-      if (!res.ok || !json?.session || !json?.token) {
-        setError(json?.error || t('auth.invalidLogin'));
+      login({ ...session, activeRole, schoolId: school.id }, true, token ?? undefined);
+      navigate(getHomePathForRole(activeRole));
+    } catch (err) {
+      if (navigator.onLine) {
+        setError(err instanceof Error ? err.message : t('auth.invalidLogin'));
         return;
       }
-
-      const activeRole = fallbackRole && json.session.roles.includes(fallbackRole)
-        ? fallbackRole
-        : json.session.activeRole;
-
-      login(
-        { ...json.session, activeRole, schoolId: school.id },
-        true,
-        json.token
-      );
-      navigate(getHomePathForRole(activeRole));
-    } catch {
-      // Offline fallback when server cannot be reached
+      // Offline fallback only when device is disconnected from the network
       const digits = phoneDigits(targetPhone);
       const matched = DEMO_ACCOUNTS.find((a) => phoneDigits(a.phone) === digits && a.pin === targetPin.trim());
       if (matched && !navigator.onLine) {

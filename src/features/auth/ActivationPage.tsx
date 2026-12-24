@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { LuArrowLeft, LuCircleCheck, LuHouse, LuPhone } from 'react-icons/lu';
 import { normalizeCmPhone, validatePinRule } from '@/lib/format';
+import { authService } from '@/services/authService';
 import { useAppStore } from '@/store/useAppStore';
 import { Button } from '@/components/ui/primitives';
 import { Field, TextInput } from '@/components/ui/forms';
@@ -36,26 +37,13 @@ export function ActivationPage() {
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/whatsapp/send-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: normalized }),
-      });
-      const json = (await res.json().catch(() => null)) as {
-        configured?: boolean;
-        demoCode?: string;
-        error?: string;
-      } | null;
-      if (!res.ok) {
-        setError(json?.error || 'Could not send verification code.');
-        return;
-      }
+      const result = await authService.startActivation(normalized);
       setPhone(normalized);
-      setWaConfigured(Boolean(json?.configured));
-      setDemoCode(json?.demoCode ?? null);
+      setWaConfigured(result.configured);
+      setDemoCode(result.demoCode ?? null);
       setStep(2);
-    } catch {
-      setError('Unable to reach messaging server.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reach messaging server.');
     } finally {
       setBusy(false);
     }
@@ -70,19 +58,10 @@ export function ActivationPage() {
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/auth/verify-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, code: code.trim() }),
-      });
-      const json = (await res.json().catch(() => null)) as { verified?: boolean; error?: string } | null;
-      if (!res.ok || !json?.verified) {
-        setError(json?.error || t('auth.invalidCode'));
-        return;
-      }
+      await authService.verifyCode(phone, code.trim());
       setStep(3);
-    } catch {
-      setError('Unable to verify code right now.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('auth.invalidCode'));
     } finally {
       setBusy(false);
     }
@@ -102,19 +81,10 @@ export function ActivationPage() {
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/auth/set-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, pin }),
-      });
-      const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-      if (!res.ok || !json?.ok) {
-        setError(json?.error || 'Could not update your PIN.');
-        return;
-      }
+      await authService.setPin(phone, pin);
       setStep(4);
-    } catch {
-      setError('Unable to reach server.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update your PIN.');
     } finally {
       setBusy(false);
     }

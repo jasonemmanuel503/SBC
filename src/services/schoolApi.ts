@@ -8,15 +8,46 @@ import type {
   Subject,
 } from '@/types/domain';
 import { normalizeCmPhone, phoneDigits } from '@/lib/format';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { db, delay } from '@/services/mock/db';
 import { DEFAULT_TIMETABLE } from '@/services/mock/seed';
 
 export const schoolService = {
-  getActiveSchool(): Promise<School> {
+  async getActiveSchool(): Promise<School> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase.from('schools').select('*').limit(1).maybeSingle();
+      if (data) {
+        return {
+          ...structuredClone(db.schools[0]),
+          id: data.id,
+          name: data.name,
+          shortName: data.short_name || data.name,
+          subtitle: data.subtitle,
+          abbr: data.abbreviation,
+          motto: data.motto,
+          town: data.town,
+          region: data.region,
+          status: data.status,
+        };
+      }
+    }
     return delay(structuredClone(db.schools[0]));
   },
-  updateSchool(patch: Partial<School>): Promise<School> {
+  async updateSchool(patch: Partial<School>): Promise<School> {
     db.schools[0] = { ...db.schools[0], ...patch, abbr: db.schools[0].abbr };
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from('schools')
+        .update({
+          name: db.schools[0].name,
+          short_name: db.schools[0].shortName,
+          subtitle: db.schools[0].subtitle,
+          motto: db.schools[0].motto,
+          town: db.schools[0].town,
+          region: db.schools[0].region,
+        })
+        .eq('id', db.schools[0].id);
+    }
     return delay(structuredClone(db.schools[0]), 90);
   },
   listSchools(): Promise<School[]> {

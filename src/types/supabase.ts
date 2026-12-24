@@ -1,0 +1,335 @@
+// Typed database schema matching supabase/migrations/001..003 (Phase 2).
+// Replace with `supabase gen types typescript --project-id <ref> > src/types/supabase.ts`
+// once connected to a live Supabase project.
+
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
+export interface Database {
+  public: {
+    Tables: {
+      schools: {
+        Row: {
+          id: string;
+          name: string;
+          short_name: string;
+          subtitle: string;
+          abbreviation: string;
+          motto: string;
+          logo_path: string | null;
+          palette: Json;
+          header_fr: string;
+          header_en: string;
+          town: string;
+          region: string;
+          timezone: string;
+          status: 'setup' | 'active' | 'suspended';
+          settings: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          short_name?: string;
+          subtitle?: string;
+          abbreviation: string;
+          motto?: string;
+          logo_path?: string | null;
+          palette?: Json;
+          header_fr?: string;
+          header_en?: string;
+          town?: string;
+          region?: string;
+          timezone?: string;
+          status?: 'setup' | 'active' | 'suspended';
+          settings?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          name?: string;
+          short_name?: string;
+          subtitle?: string;
+          motto?: string;
+          logo_path?: string | null;
+          palette?: Json;
+          header_fr?: string;
+          header_en?: string;
+          town?: string;
+          region?: string;
+          timezone?: string;
+          status?: 'setup' | 'active' | 'suspended';
+          settings?: Json;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      profiles: {
+        Row: {
+          id: string;
+          school_id: string;
+          kind: 'staff' | 'parent' | 'sponsor' | 'platform';
+          full_name: string;
+          phone_e164: string;
+          date_of_birth: string | null;
+          photo_path: string | null;
+          display_id: string;
+          status: 'invited' | 'active' | 'locked' | 'disabled';
+          failed_pin_attempts: number;
+          locked_until: string | null;
+          activated_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          school_id: string;
+          kind: 'staff' | 'parent' | 'sponsor' | 'platform';
+          full_name: string;
+          phone_e164: string;
+          display_id: string;
+          status?: 'invited' | 'active' | 'locked' | 'disabled';
+        };
+        Update: {
+          full_name?: string;
+          status?: 'invited' | 'active' | 'locked' | 'disabled';
+          failed_pin_attempts?: number;
+          locked_until?: string | null;
+          activated_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      students: {
+        Row: {
+          id: string;
+          school_id: string;
+          section_id: string;
+          class_id: string;
+          display_id: string;
+          gov_matricule: string | null;
+          full_name: string;
+          date_of_birth: string;
+          place_of_birth: string;
+          gender: 'M' | 'F' | null;
+          previous_school: string | null;
+          previous_average: number | null;
+          registered_on: string;
+          registered_by: string | null;
+          status: 'active' | 'transferred' | 'graduated' | 'inactive';
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          school_id: string;
+          section_id: string;
+          class_id: string;
+          display_id: string;
+          full_name: string;
+          date_of_birth: string;
+        };
+        Update: {
+          class_id?: string;
+          full_name?: string;
+          status?: 'active' | 'transferred' | 'graduated' | 'inactive';
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      marks: {
+        Row: {
+          id: string;
+          school_id: string;
+          student_id: string;
+          class_id: string;
+          subject_id: string;
+          evaluation_id: string;
+          ca: number | null;
+          exam: number | null;
+          exam_absent: boolean;
+          entered_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          school_id: string;
+          student_id: string;
+          class_id: string;
+          subject_id: string;
+          evaluation_id: string;
+          ca?: number | null;
+          exam?: number | null;
+          exam_absent?: boolean;
+        };
+        Update: {
+          ca?: number | null;
+          exam?: number | null;
+          exam_absent?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      lessons: {
+        Row: {
+          id: string;
+          school_id: string;
+          teacher_id: string;
+          class_id: string;
+          subject_id: string;
+          lesson_date: string;
+          periods_taught: number;
+          title: string;
+          module: string;
+          objectives: string;
+          covered: Json;
+          status: 'saved' | 'sent';
+          sent_at: string | null;
+          edited_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          school_id: string;
+          teacher_id: string;
+          class_id: string;
+          subject_id: string;
+          lesson_date: string;
+          periods_taught: number;
+          title: string;
+          objectives?: string;
+        };
+        Update: {
+          objectives?: string;
+          covered?: Json;
+          status?: 'saved' | 'sent';
+          sent_at?: string | null;
+          edited_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      payments: {
+        Row: {
+          id: string;
+          school_id: string;
+          student_id: string;
+          payer_parent_id: string | null;
+          amount: number;
+          method: 'mtn_momo' | 'orange_money' | 'afg_bank' | 'cash' | 'bank';
+          provider_ref: string | null;
+          status: 'pending' | 'succeeded' | 'failed';
+          recorded_by: string | null;
+          receipt_no: string | null;
+          paid_at: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          school_id: string;
+          student_id: string;
+          amount: number;
+          method: 'mtn_momo' | 'orange_money' | 'afg_bank' | 'cash' | 'bank';
+          provider_ref?: string | null;
+          status?: 'pending' | 'succeeded' | 'failed';
+        };
+        Update: {
+          status?: 'pending' | 'succeeded' | 'failed';
+          receipt_no?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      report_cards: {
+        Row: {
+          id: string;
+          school_id: string;
+          student_id: string;
+          class_id: string;
+          term_id: string | null;
+          is_annual: boolean;
+          report_no: string;
+          status: 'generated' | 'reviewed' | 'with_class_master' | 'approved' | 'printed';
+          term_avg: number | null;
+          class_rank: number | null;
+          combined_rank: number | null;
+          snapshot: Json;
+          template_snapshot: Json;
+          class_master_observation: string;
+          principal_observation: string;
+          published_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          school_id: string;
+          student_id: string;
+          class_id: string;
+          report_no: string;
+        };
+        Update: {
+          status?: 'generated' | 'reviewed' | 'with_class_master' | 'approved' | 'printed';
+          class_master_observation?: string;
+          principal_observation?: string;
+          published_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+    };
+    Views: {
+      absences_monthly: {
+        Row: {
+          school_id: string;
+          student_id: string;
+          student_name: string;
+          class_id: string;
+          month_start: string;
+          absent_periods: number;
+          absent_minutes: number;
+          absent_hours: number;
+          justified_periods: number;
+          justified_hours: number;
+          unjustified_periods: number;
+          unjustified_hours: number;
+          details: Json;
+        };
+        Relationships: [];
+      };
+      student_fee_balances: {
+        Row: {
+          school_id: string;
+          student_id: string;
+          total_due: number;
+          total_paid: number;
+          balance: number;
+        };
+        Relationships: [];
+      };
+    };
+    Functions: {
+      next_display_id: {
+        Args: { p_school_id: string; p_entity_type: string; p_year_suffix?: string };
+        Returns: string;
+      };
+      get_sheet_averages: {
+        Args: { p_class_id: string; p_subject_id: string; p_evaluation_id: string };
+        Returns: {
+          student_id: string;
+          ca: number | null;
+          exam: number | null;
+          exam_absent: boolean;
+          average: number | null;
+          passed: boolean | null;
+        }[];
+      };
+    };
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+}

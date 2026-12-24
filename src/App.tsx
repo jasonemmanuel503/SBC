@@ -26,6 +26,7 @@ import { DisciplinePage } from '@/features/discipline/DisciplinePage';
 import { ReportCardsPage } from '@/features/reports/ReportCardsPage';
 import { ReportCardDesignPage } from '@/features/reports/ReportCardDesignPage';
 import { ReportsHubPage } from '@/features/reports/ReportsHubPage';
+import { VerifyReportPage } from '@/features/reports/VerifyReportPage';
 import { FeesLedgerPage } from '@/features/finance/FeesLedgerPage';
 import { PayrollPage } from '@/features/finance/PayrollPage';
 import { SponsorRevenuePage } from '@/features/finance/SponsorRevenuePage';
@@ -54,6 +55,8 @@ export default function App() {
             <Route path="/sections/nursery" element={<PrimaryNurseryPage section="nursery" />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/activate" element={<ActivationPage />} />
+            <Route path="/verify" element={<VerifyReportPage />} />
+            <Route path="/verify/:reportNo" element={<VerifyReportPage />} />
 
             {/* Teacher Portal */}
             <Route path="/app/teacher" element={<RequireAuth><TeacherHomePage /></RequireAuth>} />

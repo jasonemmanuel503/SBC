@@ -1,4 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
+import { Link } from 'react-router-dom';
 import type { CompiledReportCard, ReportCardCustomization, School } from '@/types/domain';
 import { getTemplateSpec, ROW_HEIGHT_PX } from '@/lib/reportTemplates';
 import { buildQrCells } from '@/lib/qr';
@@ -19,7 +20,8 @@ export function ReportCardSheet({
   customization: ReportCardCustomization;
 }) {
   const tpl = getTemplateSpec(customization.templateId);
-  const qrCells = useMemo(() => buildQrCells(`${card.reportNo}|${card.studentMatricule}`), [card.reportNo, card.studentMatricule]);
+  const verifyPath = `/verify/${encodeURIComponent(card.reportNo)}`;
+  const qrCells = useMemo(() => buildQrCells(verifyPath), [verifyPath]);
 
   const styleVars: Record<string, string> = {
     ...tpl.vars,
@@ -296,7 +298,7 @@ export function ReportCardSheet({
           <div className="bx">{card.principalObservation}</div>
           <div className="sgn">Signature: ____________ &nbsp; Date: ________</div>
         </div>
-        <div className="qr">
+        <Link to={verifyPath} className="qr" title="Open public report verification page">
           <div>
             <svg viewBox="0 0 21 21" style={{ width: '100%', height: '100%' }}>
               {qrCells.map((c) => (
@@ -305,7 +307,7 @@ export function ReportCardSheet({
             </svg>
           </div>
           Verify report
-        </div>
+        </Link>
       </div>
 
       <div className="ft">

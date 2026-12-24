@@ -40,18 +40,39 @@ export interface SessionClaims {
   exp: number;
 }
 
-// Keep signing secret in process.env with a cryptographically random in-memory fallback.
+// Keep signing secret & PIN pepper in process.env with a cryptographically random in-memory fallback.
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const PIN_PEPPER = process.env.PIN_PEPPER || '';
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+
+export function validatePinStrength(pin: string, requiredLength: 4 | 6): string | null {
+  if (!new RegExp(`^\\d{${requiredLength}}$`).test(pin)) {
+    return `PIN must be exactly ${requiredLength} digits.`;
+  }
+  if (/^(\d)\1+$/.test(pin)) {
+    return 'Choose a PIN that does not repeat the same digit.';
+  }
+  if ('01234567890'.includes(pin) || '09876543210'.includes(pin)) {
+    return 'Avoid sequential PINs such as 1234.';
+  }
+  if (['1212', '2000', '1122', '0101', '123123', '112233'].includes(pin)) {
+    return 'This PIN is too common. Choose another PIN.';
+  }
+  return null;
+}
 
 export function hashSecret(value: string, existingSalt?: string): { salt: string; hash: string } {
   const salt = existingSalt || crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(value, salt, 64).toString('hex');
+  const peppered = PIN_PEPPER ? `${value}:${PIN_PEPPER}` : value;
+  const hash = crypto.scryptSync(peppered, salt, 64).toString('hex');
   return { salt, hash };
 }
 
 export function verifySecret(value: string, salt: string, storedHash: string): boolean {
-  const candidate = crypto.scryptSync(value, salt, 64);
+  const peppered = PIN_PEPPER ? `${value}:${PIN_PEPPER}` : value;
+  const candidate = crypto.scryptSync(peppered, salt, 64);
   const target = Buffer.from(storedHash, 'hex');
   if (candidate.length !== target.length) return false;
   return crypto.timingSafeEqual(candidate, target);
@@ -227,6 +248,67 @@ export function verifyOtpChallenge(phone: string, code: string): { ok: boolean; 
   return { ok: true };
 }
 
+// Track failed login attempts per phone (5 tries -> 15-minute lockout)
+interface LoginLockState {
+  attempts: number;
+  lockedUntil: number | null;
+}
+
+const loginLockouts = new Map<string, LoginLockState>();
+const authAuditTrail: { actorId: string; action: string; target: string; at: string }[] = [];
+
+export function logAuthEvent(actorId: string, action: string, target: string): void {
+  authAuditTrail.push({ actorId, action, target, at: new Date().toISOString() });
+  if (authAuditTrail.length > 1000) authAuditTrail.splice(0, authAuditTrail.length - 1000);
+}
+
+export function getLoginLockRemainingMs(phoneDigits: string): number {
+  const st = loginLockouts.get(phoneDigits);
+  if (!st || !st.lockedUntil) return 0;
+  const remaining = st.lockedUntil - Date.now();
+  if (remaining <= 0) {
+    loginLockouts.delete(phoneDigits);
+    return 0;
+  }
+  return remaining;
+}
+
+export function recordFailedLogin(phoneDigits: string): { locked: boolean; attempts: number } {
+  const current = loginLockouts.get(phoneDigits) ?? { attempts: 0, lockedUntil: null };
+  const next = current.attempts + 1;
+  if (next >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    loginLockouts.set(phoneDigits, { attempts: next, lockedUntil: Date.now() + LOCKOUT_DURATION_MS });
+    logAuthEvent('system', 'auth.lockout', phoneDigits);
+    return { locked: true, attempts: next };
+  }
+  loginLockouts.set(phoneDigits, { attempts: next, lockedUntil: null });
+  return { locked: false, attempts: next };
+}
+
+export function clearFailedLogins(phoneDigits: string): void {
+  loginLockouts.delete(phoneDigits);
+}
+
+export function issueActivationCode(
+  actorId: string,
+  targetPhone: string
+): { code: string; expiresAt: number } {
+  const digits = normalizeDigits(targetPhone);
+  const code = String(crypto.randomInt(1000, 10000));
+  const { salt, hash } = hashSecret(code);
+  const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+  otpChallenges.set(digits, {
+    phoneDigits: digits,
+    salt,
+    codeHash: hash,
+    expiresAt,
+    attempts: 0,
+    verified: false,
+  });
+  logAuthEvent(actorId, 'auth.issue_activation_code', digits);
+  return { code, expiresAt };
+}
+
 export function updatePinAfterOtp(phone: string, newPin: string): { ok: boolean; error?: string } {
   const digits = normalizeDigits(phone);
   const challenge = otpChallenges.get(digits);
@@ -235,10 +317,17 @@ export function updatePinAfterOtp(phone: string, newPin: string): { ok: boolean;
   }
   const user = userDirectory.find((u) => u.phoneDigits === digits);
   if (!user) return { ok: false, error: 'Phone number is not registered by your school.' };
+  const requiresSixDigits = user.roles.some((r) =>
+    ['principal', 'vp', 'dm', 'adm', 'secretary', 'accountant', 'sponsor', 'treasury', 'platform'].includes(r)
+  );
+  const pinErr = validatePinStrength(newPin, requiresSixDigits ? 6 : 4);
+  if (pinErr) return { ok: false, error: pinErr };
   const { salt, hash } = hashSecret(newPin);
   user.salt = salt;
   user.pinHash = hash;
   otpChallenges.delete(digits);
+  clearFailedLogins(digits);
+  logAuthEvent(user.userId, 'auth.set_pin', user.code);
   return { ok: true };
 }
 

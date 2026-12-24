@@ -5,8 +5,13 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
+  clearFailedLogins,
+  getLoginLockRemainingMs,
+  issueActivationCode,
   issueOtpChallenge,
+  logAuthEvent,
   normalizeDigits,
+  recordFailedLogin,
   requireAuth,
   requireRole,
   sanitizeUserForClient,
@@ -131,11 +136,26 @@ app.post('/api/auth/login', (req, res) => {
     return;
   }
   const digits = normalizeDigits(parsed.data.phone);
-  const user = userDirectory.find((u) => u.phoneDigits === digits);
-  if (!user || !verifySecret(parsed.data.pin, user.salt, user.pinHash)) {
-    res.status(401).json({ error: 'Invalid phone number or PIN.' });
+  const lockMs = getLoginLockRemainingMs(digits);
+  if (lockMs > 0) {
+    const mins = Math.max(1, Math.ceil(lockMs / 60000));
+    res.status(423).json({
+      error: `Account temporarily locked after 5 failed attempts. Try again in ${mins} minute(s).`,
+    });
     return;
   }
+  const user = userDirectory.find((u) => u.phoneDigits === digits);
+  if (!user || !verifySecret(parsed.data.pin, user.salt, user.pinHash)) {
+    const failure = recordFailedLogin(digits);
+    res.status(failure.locked ? 423 : 401).json({
+      error: failure.locked
+        ? 'Account locked for 15 minutes after 5 failed attempts.'
+        : 'Invalid phone number or PIN.',
+    });
+    return;
+  }
+  clearFailedLogins(digits);
+  logAuthEvent(user.userId, 'auth.login', user.code);
   const session = sanitizeUserForClient(user);
   const token = signToken({
     sub: user.userId,
@@ -148,6 +168,72 @@ app.post('/api/auth/login', (req, res) => {
     initials: user.initials,
   });
   res.json({ token, session });
+});
+
+// Audited one-time fallback activation code for Principal / Platform Owner when WhatsApp is unavailable.
+app.post(
+  '/api/auth/activation-code',
+  requireAuth,
+  requireRole(['principal', 'platform']),
+  (req: AuthedRequest, res) => {
+    const schema = z.object({ phone: z.string().min(6).max(32) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success || !req.auth) {
+      res.status(400).json({ error: 'Valid phone number is required.' });
+      return;
+    }
+    const issued = issueActivationCode(req.auth.sub, parsed.data.phone);
+    res.json({ ok: true, code: issued.code, expiresAt: issued.expiresAt });
+  }
+);
+
+// Public (no-login) QR verification endpoint for issued report cards.
+const verifiedReportsIndex = new Map<
+  string,
+  {
+    reportNo: string;
+    studentName: string;
+    studentMatricule: string;
+    className: string;
+    schoolName: string;
+    schoolAbbr: string;
+    academicYear: string;
+    term: number;
+    termAvg: number;
+    overallRemark: string;
+    issuedDate: string;
+  }
+>([
+  [
+    'SBC-RC-T1-26-0001',
+    {
+      reportNo: 'SBC-RC-T1-26-0001',
+      studentName: 'Bello Aisha',
+      studentMatricule: 'SBC-26-0001',
+      className: 'Form 4 Science',
+      schoolName: 'Savannah Bilingual College',
+      schoolAbbr: 'SBC',
+      academicYear: '2026-2027',
+      term: 1,
+      termAvg: 14.31,
+      overallRemark: 'Good',
+      issuedDate: '2026-12-18',
+    },
+  ],
+]);
+
+app.get('/api/public/verify/:reportNo', (req, res) => {
+  const clean = String(req.params.reportNo || '').trim().toUpperCase();
+  if (!/^[A-Z0-9-]{6,40}$/.test(clean)) {
+    res.status(400).json({ valid: false, error: 'Invalid report number format.' });
+    return;
+  }
+  const found = verifiedReportsIndex.get(clean);
+  if (!found) {
+    res.status(404).json({ valid: false, error: 'No verified report card matches this report number.' });
+    return;
+  }
+  res.json({ valid: true, ...found });
 });
 
 app.post('/api/auth/switch-role', requireAuth, (req: AuthedRequest, res) => {

@@ -5,7 +5,7 @@ import type { AttendanceSession, ClassRoom, Student, Subject } from '@/types/dom
 import { directoryService } from '@/services/schoolApi';
 import { attendanceService } from '@/services/academicApi';
 import { TEACHING_PERIODS } from '@/services/mock/seed';
-import { isWeekday, todayIso } from '@/lib/format';
+import { getCurrentDoualaPeriod, getDoualaDateIso, isDoualaWeekday } from '@/lib/tz';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, FilterChip } from '@/components/ui/primitives';
@@ -15,17 +15,17 @@ import { AttendanceBox, SaveIndicator } from '@/components/ui/inputsAcademic';
 
 export function TeacherAttendancePage() {
   const { t } = useTranslation();
-  const { session: appSession, saveState, triggerSaveIndicator, showToast } = useAppStore();
+  const { school, session: appSession, saveState, triggerSaveIndicator, showToast } = useAppStore();
   const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [classId, setClassId] = useState('cls-f4s');
   const [subjectId, setSubjectId] = useState('sub-csc');
-  const [date, setDate] = useState(todayIso());
-  const [periodCodes, setPeriodCodes] = useState<string[]>(['P1', 'P2']);
+  const [date, setDate] = useState(getDoualaDateIso());
+  const [periodCodes, setPeriodCodes] = useState<string[]>([getCurrentDoualaPeriod(school.timetable)]);
   const [attSession, setAttSession] = useState<AttendanceSession | null>(null);
 
-  const weekdayOk = isWeekday(date);
+  const weekdayOk = isDoualaWeekday(date);
 
   useEffect(() => {
     void Promise.all([
