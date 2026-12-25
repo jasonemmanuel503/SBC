@@ -34,10 +34,11 @@ import {
   LuX,
 } from 'react-icons/lu';
 import type { NavItemConfig } from '@/lib/roleConfig';
-import { getHomePathForRole, PALETTE_PRESETS, ROLE_MENUS } from '@/lib/roleConfig';
+import { getHomePathForRole, ROLE_MENUS } from '@/lib/roleConfig';
 import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/lib/cn';
 import { AccountOverlay, WelcomeCard } from '@/components/ui/AccountOverlays';
+import { ThemePickerButton } from '@/components/ui/ThemePicker';
 import { PWAInstallButton } from '@/components/ui/PWAInstallButton';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import {
@@ -93,8 +94,6 @@ export function AppShell({
   const {
     session,
     school,
-    palette,
-    setPalette,
     language,
     setLanguage,
     sidebarCollapsed,
@@ -181,7 +180,7 @@ export function AppShell({
 
   const renderBrand = (collapsed = false) => (
     <div className="flex items-center gap-2.5 px-3 py-4 shrink-0">
-      <div className="w-9 h-9 rounded-[11px] bg-white/15 border border-white/20 flex items-center justify-center text-white shrink-0">
+      <div className="w-9 h-9 rounded-[11px] sbc-icon-tile flex items-center justify-center shrink-0 shadow-xs">
         <LuHouse size={18} />
       </div>
       {!collapsed && (
@@ -214,7 +213,7 @@ export function AppShell({
               'h-11 rounded-[12px] flex items-center gap-3 px-3 text-sm font-semibold transition-colors cursor-pointer shrink-0',
               collapsed && 'justify-center px-0',
               active
-                ? 'bg-white text-[var(--p)] shadow-xs'
+                ? 'sbc-nav-active shadow-xs'
                 : 'text-white/85 hover:bg-white/10 hover:text-white'
             )}
           >
@@ -265,7 +264,7 @@ export function AppShell({
       {/* Desktop Sidebar */}
       <aside
         className={cn(
-          'hidden md:flex flex-col bg-[var(--p2)] sticky top-0 h-screen transition-[width] duration-200 shrink-0 no-print',
+          'hidden md:flex flex-col bg-[var(--sidebar-bg)] border-r border-white/10 sticky top-0 h-screen transition-[width] duration-200 shrink-0 no-print',
           sidebarCollapsed ? 'w-[68px]' : 'w-[236px]'
         )}
       >
@@ -282,7 +281,7 @@ export function AppShell({
             if (e.target === e.currentTarget) setMobileDrawerOpen(false);
           }}
         >
-          <div className="w-[260px] max-w-[82vw] bg-[var(--p2)] h-full flex flex-col shadow-2xl">
+          <div className="w-[260px] max-w-[82vw] bg-[var(--sidebar-bg)] h-full flex flex-col shadow-2xl">
             <div className="flex items-center justify-between pr-2">
               {renderBrand(false)}
               <button
@@ -336,23 +335,8 @@ export function AppShell({
             <h1 className="text-[15px] sm:text-base font-extrabold text-[var(--ink)] truncate">{title}</h1>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* Palette dots (demo-visible on desktop matching screenshot) */}
-            <div className="hidden sm:flex items-center gap-1.5 pr-1">
-              {(Object.keys(PALETTE_PRESETS) as Array<keyof typeof PALETTE_PRESETS>).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  title={PALETTE_PRESETS[key].label}
-                  onClick={() => setPalette(key)}
-                  className={cn(
-                    'w-4 h-4 rounded-full cursor-pointer transition-transform',
-                    palette === key && 'ring-2 ring-offset-1 ring-[var(--p)] scale-110'
-                  )}
-                  style={{ backgroundColor: PALETTE_PRESETS[key].p }}
-                />
-              ))}
-            </div>
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <ThemePickerButton />
 
             <PWAInstallButton />
 

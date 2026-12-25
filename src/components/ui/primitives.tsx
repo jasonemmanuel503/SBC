@@ -12,10 +12,10 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-[var(--p)] text-white hover:bg-[var(--p2)] border border-transparent shadow-xs',
-  secondary: 'bg-white text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--bg)]',
+  primary: 'bg-[var(--p)] text-[var(--on-p)] hover:bg-[var(--p2)] border border-transparent shadow-xs',
+  secondary: 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--bg)]',
   ghost: 'bg-transparent text-[var(--mut)] hover:text-[var(--ink)] hover:bg-black/5 border border-transparent',
-  danger: 'bg-[var(--roset)] text-[var(--rose)] border border-[#f5c2cd] hover:bg-[#fecdd3]',
+  danger: 'bg-[var(--roset)] text-[var(--rose)] border border-[#f5c2cd]/60 hover:opacity-90',
   soft: 'bg-[var(--tint)] text-[var(--p)] border border-[var(--tint2)] hover:bg-[var(--tint2)]',
 };
 
@@ -80,10 +80,10 @@ export type BadgeTone = 'primary' | 'amber' | 'blue' | 'rose' | 'neutral';
 
 const BADGE_CLASSES: Record<BadgeTone, string> = {
   primary: 'bg-[var(--tint)] text-[var(--p)] border-[var(--tint2)]',
-  amber: 'bg-[var(--ambt)] text-[var(--amb)] border-[#fde68a]',
-  blue: 'bg-[var(--blut)] text-[var(--blu)] border-[#c7d2fe]',
-  rose: 'bg-[var(--roset)] text-[var(--rose)] border-[#fecdd3]',
-  neutral: 'bg-[#f1f5f4] text-[var(--mut)] border-[var(--line)]',
+  amber: 'bg-[var(--ambt)] text-[var(--amb)] border-[var(--amb)]/30',
+  blue: 'bg-[var(--blut)] text-[var(--blu)] border-[var(--blu)]/30',
+  rose: 'bg-[var(--roset)] text-[var(--rose)] border-[var(--rose)]/30',
+  neutral: 'bg-[var(--bg)] text-[var(--mut)] border-[var(--line)]',
 };
 
 export function Badge({
@@ -160,8 +160,8 @@ export function FilterChip({
       className={cn(
         'h-9 px-3.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap',
         active
-          ? 'bg-[var(--p)] text-white border-[var(--p)]'
-          : 'bg-white text-[var(--mut)] border-[var(--line)] hover:border-[var(--p)]/40 hover:text-[var(--ink)]'
+          ? 'bg-[var(--p)] text-[var(--on-p)] border-[var(--p)]'
+          : 'bg-[var(--surface)] text-[var(--mut)] border-[var(--line)] hover:border-[var(--p)]/40 hover:text-[var(--ink)]'
       )}
     >
       {children}

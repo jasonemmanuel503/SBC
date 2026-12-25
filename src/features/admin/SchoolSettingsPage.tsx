@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LuLock, LuUpload } from 'react-icons/lu';
-import type { AcademicPolicyConfig, PaletteKey, School } from '@/types/domain';
-import { PALETTE_PRESETS } from '@/lib/roleConfig';
+import { LuLock, LuPencil, LuPlus, LuTrash2, LuUpload } from 'react-icons/lu';
+import type { AcademicPolicyConfig, PeriodSlot, School } from '@/types/domain';
 import { uploadSchoolAsset } from '@/lib/imageUpload';
 import { schoolService } from '@/services/schoolApi';
 import { DEFAULT_ACADEMIC_POLICY, useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { OfficialHeader } from '@/components/layout/OfficialHeader';
-import { Button, Card } from '@/components/ui/primitives';
-import { OptionPicker } from '@/components/ui/Overlay';
+import { ThemeStudioPanel } from '@/components/ui/ThemePicker';
+import { Button, Card, FilterChip } from '@/components/ui/primitives';
+import { OptionPicker, Overlay } from '@/components/ui/Overlay';
 import { Field, TextInput } from '@/components/ui/forms';
 
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
-  const { school, setSchool, setPalette, showToast } = useAppStore();
+  const { school, setSchool, showToast } = useAppStore();
+  const [slotModal, setSlotModal] = useState<PeriodSlot | null>(null);
+  const [slotIsNew, setSlotIsNew] = useState(false);
   const [draft, setDraft] = useState<School>(() => ({
     ...structuredClone(school),
     policy: school.policy ? structuredClone(school.policy) : structuredClone(DEFAULT_ACADEMIC_POLICY),
@@ -84,30 +86,11 @@ export function SchoolSettingsPage() {
             </Field>
           </div>
 
-          <div>
-            <span className="text-xs font-semibold text-[var(--ink)] block mb-2">Color palette</span>
-            <div className="flex flex-wrap gap-2">
-              {(Object.keys(PALETTE_PRESETS) as PaletteKey[]).map((key) => {
-                const preset = PALETTE_PRESETS[key];
-                const active = draft.palette === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setDraft({ ...draft, palette: key });
-                      setPalette(key);
-                    }}
-                    className={`h-10 px-3.5 rounded-[12px] border text-xs font-bold inline-flex items-center gap-2 cursor-pointer ${
-                      active ? 'border-[var(--p)] bg-[var(--tint)] text-[var(--p)]' : 'border-[var(--line)] bg-white text-[var(--ink)]'
-                    }`}
-                  >
-                    <span className="w-4 h-4 rounded-full" style={{ backgroundColor: preset.p }} />
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="pt-2 border-t border-[var(--line)]">
+            <span className="text-xs font-extrabold text-[var(--ink)] block mb-3">
+              Theme & color palette
+            </span>
+            <ThemeStudioPanel />
           </div>
         </Card>
 
@@ -266,24 +249,161 @@ export function SchoolSettingsPage() {
           </div>
         </Card>
 
-        {/* Timetable read/edit summary */}
+        {/* Editable Timetable */}
         <Card>
-          <h2 className="text-base font-extrabold text-[var(--ink)] mb-3">School timetable (1P = 45 min · Mon–Fri)</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 className="text-base font-extrabold text-[var(--ink)]">School timetable (1P = 45 min · Mon–Fri)</h2>
+              <p className="text-xs text-[var(--mut)]">Tap any period or break to edit times, or add a new slot.</p>
+            </div>
+            <Button
+              size="sm"
+              icon={<LuPlus size={14} />}
+              onClick={() => {
+                setSlotIsNew(true);
+                setSlotModal({
+                  id: `per-${Date.now()}`,
+                  code: `P${draft.timetable.filter((x) => !x.isBreak).length + 1}`,
+                  label: 'New period',
+                  start: '15:15',
+                  end: '16:00',
+                  isBreak: false,
+                });
+              }}
+            >
+              Add period
+            </Button>
+          </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
             {draft.timetable.map((slot) => (
-              <div
+              <button
                 key={slot.id}
-                className={`rounded-[10px] border p-2.5 text-xs ${
-                  slot.isBreak ? 'bg-[var(--ambt)]/50 border-[#fde68a]' : 'bg-[var(--bg)] border-[var(--line)]'
+                type="button"
+                onClick={() => {
+                  setSlotIsNew(false);
+                  setSlotModal({ ...slot });
+                }}
+                className={`rounded-[10px] border p-2.5 text-xs text-left cursor-pointer hover:border-[var(--p)]/50 transition-colors ${
+                  slot.isBreak
+                    ? 'bg-[var(--ambt)]/60 border-[var(--amb)]/40'
+                    : 'bg-[var(--bg)] border-[var(--line)]'
                 }`}
               >
-                <div className="font-extrabold text-[var(--ink)]">{slot.code}</div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-extrabold text-[var(--ink)]">{slot.code}</span>
+                  <LuPencil size={11} className="text-[var(--mut)]" />
+                </div>
                 <div className="text-[var(--mut)] mt-0.5 tabular-nums">{slot.start}–{slot.end}</div>
-              </div>
+              </button>
             ))}
           </div>
         </Card>
       </div>
+
+      <Overlay
+        open={Boolean(slotModal)}
+        onClose={() => setSlotModal(null)}
+        title={slotIsNew ? 'Add timetable slot' : `Edit ${slotModal?.code ?? 'slot'}`}
+        subtitle="Changes save straight to your school timetable."
+      >
+        {slotModal && (
+          <div className="flex flex-col gap-3.5">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Code">
+                <TextInput
+                  value={slotModal.code}
+                  onChange={(e) => setSlotModal({ ...slotModal, code: e.target.value })}
+                  placeholder="e.g. P1 or BRK"
+                />
+              </Field>
+              <Field label="Label">
+                <TextInput
+                  value={slotModal.label}
+                  onChange={(e) => setSlotModal({ ...slotModal, label: e.target.value })}
+                  placeholder="e.g. Period 1"
+                />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Start time">
+                <TextInput
+                  type="time"
+                  value={slotModal.start}
+                  onChange={(e) => setSlotModal({ ...slotModal, start: e.target.value })}
+                />
+              </Field>
+              <Field label="End time">
+                <TextInput
+                  type="time"
+                  value={slotModal.end}
+                  onChange={(e) => setSlotModal({ ...slotModal, end: e.target.value })}
+                />
+              </Field>
+            </div>
+            <div className="flex items-center gap-2">
+              <FilterChip
+                active={!slotModal.isBreak}
+                onClick={() => setSlotModal({ ...slotModal, isBreak: false })}
+              >
+                Teaching period
+              </FilterChip>
+              <FilterChip
+                active={Boolean(slotModal.isBreak)}
+                onClick={() => setSlotModal({ ...slotModal, isBreak: true })}
+              >
+                Break / Lunch
+              </FilterChip>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--line)]">
+              {!slotIsNew ? (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon={<LuTrash2 size={13} />}
+                  onClick={async () => {
+                    const next = await schoolService.deleteTimetablePeriod(slotModal.id);
+                    const updated = { ...draft, timetable: next };
+                    setDraft(updated);
+                    setSchool(updated);
+                    setSlotModal(null);
+                    showToast('Timetable slot removed.');
+                  }}
+                >
+                  Delete
+                </Button>
+              ) : (
+                <span />
+              )}
+              <div className="flex gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setSlotModal(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={async () => {
+                    if (!slotModal.code.trim() || !slotModal.start || !slotModal.end) {
+                      showToast('Enter code, start time, and end time.');
+                      return;
+                    }
+                    const next = await schoolService.saveTimetablePeriod({
+                      ...slotModal,
+                      code: slotModal.code.trim(),
+                      label: slotModal.label.trim() || slotModal.code.trim(),
+                    });
+                    const updated = { ...draft, timetable: next };
+                    setDraft(updated);
+                    setSchool(updated);
+                    setSlotModal(null);
+                    showToast('Timetable updated.');
+                  }}
+                >
+                  Save slot
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Overlay>
     </AppShell>
   );
 }

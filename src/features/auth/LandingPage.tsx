@@ -7,14 +7,14 @@ import {
   LuTrendingUp,
   LuWallet,
 } from 'react-icons/lu';
-import { PALETTE_PRESETS } from '@/lib/roleConfig';
+import { ThemePickerButton } from '@/components/ui/ThemePicker';
 import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/lib/cn';
 
 export function LandingPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { school, palette, setPalette, language, setLanguage } = useAppStore();
+  const { school, language, setLanguage } = useAppStore();
 
   const cards = [
     {
@@ -57,7 +57,7 @@ export function LandingPage() {
         {/* Top bar */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-[12px] bg-[var(--p)] text-white flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-[12px] sbc-icon-tile flex items-center justify-center shadow-xs">
               <LuHouse size={20} />
             </div>
             <div>
@@ -68,34 +68,20 @@ export function LandingPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setLanguage(language === 'en' ? 'fr' : 'en')}
-              className="h-8 px-2.5 rounded-[9px] border border-[var(--line)] bg-white text-[11px] font-bold text-[var(--ink)] cursor-pointer hover:bg-[var(--bg)]"
+              className="h-9 px-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] text-[11px] font-bold text-[var(--ink)] cursor-pointer hover:bg-[var(--bg)]"
             >
               {language.toUpperCase()}
             </button>
-            <div className="flex items-center gap-1.5">
-              {(Object.keys(PALETTE_PRESETS) as Array<keyof typeof PALETTE_PRESETS>).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  title={PALETTE_PRESETS[key].label}
-                  onClick={() => setPalette(key)}
-                  className={cn(
-                    'w-4 h-4 rounded-full cursor-pointer transition-transform',
-                    palette === key && 'ring-2 ring-offset-2 ring-[var(--p)]'
-                  )}
-                  style={{ backgroundColor: PALETTE_PRESETS[key].p }}
-                />
-              ))}
-            </div>
+            <ThemePickerButton />
           </div>
         </header>
 
         {/* Hero banner matching 01-landing.png */}
-        <section className="rounded-[20px] bg-[var(--p2)] text-white px-6 sm:px-9 py-7 sm:py-8 shadow-sm">
+        <section className="rounded-[20px] bg-[var(--hero-bg)] border border-white/10 text-white px-6 sm:px-9 py-7 sm:py-8 shadow-sm">
           <h1 className="text-[26px] sm:text-[32px] font-extrabold tracking-tight leading-tight max-w-xl">
             {t('brand.heroTitle')}
           </h1>

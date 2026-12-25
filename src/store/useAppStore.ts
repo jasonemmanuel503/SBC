@@ -15,6 +15,15 @@ import i18n, {
   resolveInitialLanguage,
   syncDocumentLang,
 } from '@/i18n';
+import {
+  loadAppearancePrefs,
+  saveAppearancePrefs,
+  SURFACE_THEMES,
+  type IconTileId,
+  type SurfaceThemeId,
+} from '@/lib/themeCatalog';
+
+const savedAppearance = loadAppearancePrefs();
 
 export const DEFAULT_ACADEMIC_POLICY: AcademicPolicyConfig = {
   gradeELabel: 'Fair',
@@ -63,6 +72,8 @@ interface AppState {
   authToken: string | null;
   school: School;
   palette: PaletteKey;
+  surfaceTheme: SurfaceThemeId;
+  iconTile: IconTileId;
   language: LanguageCode;
   sidebarCollapsed: boolean;
   mobileDrawerOpen: boolean;
@@ -79,6 +90,9 @@ interface AppState {
   switchRole: (role: RoleKey) => void;
   setActiveSection: (section: SectionKey) => void;
   setPalette: (palette: PaletteKey) => void;
+  setSurfaceTheme: (theme: SurfaceThemeId) => void;
+  setIconTile: (tile: IconTileId) => void;
+  resetAppearance: () => void;
   setLanguage: (lang: LanguageCode) => void;
   syncSystemLanguage: (lang: LanguageCode) => void;
   setSchool: (school: School) => void;
@@ -98,7 +112,9 @@ export const useAppStore = create<AppState>((set) => ({
   session: null,
   authToken: null,
   school: withDefaultPolicy(structuredClone(db.schools[0])),
-  palette: db.schools[0].palette,
+  palette: savedAppearance?.palette ?? db.schools[0].palette,
+  surfaceTheme: savedAppearance?.surfaceTheme ?? 'light',
+  iconTile: savedAppearance?.iconTile ?? 'emerald',
   language: resolveInitialLanguage(),
   sidebarCollapsed: false,
   mobileDrawerOpen: false,
@@ -183,7 +199,30 @@ export const useAppStore = create<AppState>((set) => ({
 
   setPalette: (palette) => {
     db.schools[0].palette = palette;
-    set((state) => ({ palette, school: { ...state.school, palette } }));
+    set((state) => {
+      const nextSurface: SurfaceThemeId = 'light';
+      saveAppearancePrefs({ surfaceTheme: nextSurface, iconTile: state.iconTile, palette });
+      return { palette, surfaceTheme: nextSurface, school: { ...state.school, palette } };
+    });
+  },
+
+  setSurfaceTheme: (surfaceTheme) =>
+    set((state) => {
+      const nextTile = SURFACE_THEMES[surfaceTheme].defaultTile;
+      saveAppearancePrefs({ surfaceTheme, iconTile: nextTile, palette: state.palette });
+      return { surfaceTheme, iconTile: nextTile };
+    }),
+
+  setIconTile: (iconTile) =>
+    set((state) => {
+      saveAppearancePrefs({ surfaceTheme: state.surfaceTheme, iconTile, palette: state.palette });
+      return { iconTile };
+    }),
+
+  resetAppearance: () => {
+    const defaultPalette = db.schools[0].palette || 'emerald';
+    saveAppearancePrefs({ surfaceTheme: 'light', iconTile: 'emerald', palette: defaultPalette });
+    set({ surfaceTheme: 'light', iconTile: 'emerald', palette: defaultPalette });
   },
 
   setLanguage: (language) => {
