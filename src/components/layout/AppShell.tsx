@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
+  LuArrowLeft,
   LuBadgeCheck,
   LuChartColumn,
   LuBell,
@@ -75,7 +76,17 @@ function NavIcon({ name, size = 18 }: { name: NavItemConfig['icon']; size?: numb
   }
 }
 
-export function AppShell({ title, children }: { title: string; children: ReactNode }) {
+export function AppShell({
+  title,
+  onBack,
+  backLabel,
+  children,
+}: {
+  title: string;
+  onBack?: () => void;
+  backLabel?: string;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -96,6 +107,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
     toastMessage,
     clearToast,
     showToast,
+    popPreviousRoute,
   } = useAppStore();
 
   const [liveEvents, setLiveEvents] = useState<SchoolRealtimeEvent[]>([]);
@@ -144,6 +156,22 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const handleLogout = () => {
     logout();
     navigate('/');
+  };
+
+  const homePath = getHomePathForRole(session.activeRole);
+  const showBack = Boolean(onBack) || location.pathname !== homePath;
+
+  const handleBack = () => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    const target = popPreviousRoute(homePath);
+    if (target === `${location.pathname}${location.search}` && location.pathname !== homePath) {
+      navigate(homePath, { replace: true });
+      return;
+    }
+    navigate(target, { replace: true });
   };
 
   const handleRoleChange = (role: typeof session.activeRole) => {
@@ -293,6 +321,18 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
             >
               <LuMenu size={18} />
             </button>
+            {showBack && (
+              <button
+                type="button"
+                onClick={handleBack}
+                className="h-9 px-2.5 sm:px-3 rounded-[10px] border border-[var(--line)] inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ink)] hover:bg-[var(--bg)] cursor-pointer shrink-0"
+                aria-label={backLabel || t('common.back')}
+                title={backLabel || t('common.back')}
+              >
+                <LuArrowLeft size={15} />
+                <span className="hidden sm:inline">{backLabel || t('common.back')}</span>
+              </button>
+            )}
             <h1 className="text-[15px] sm:text-base font-extrabold text-[var(--ink)] truncate">{title}</h1>
           </div>
 
@@ -357,6 +397,17 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
               <div className="w-9 h-9 rounded-full bg-[var(--tint)] text-[var(--p)] font-extrabold text-xs flex items-center justify-center shrink-0">
                 {session.initials}
               </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="h-9 px-2.5 sm:px-3 rounded-[10px] border border-[var(--line)] inline-flex items-center gap-1.5 text-xs font-bold text-[var(--mut)] hover:text-[#b91c1c] hover:border-[#fecaca] hover:bg-[#fef2f2] transition-colors cursor-pointer shrink-0"
+              aria-label={t('common.logout')}
+              title={t('common.logout')}
+            >
+              <LuLogOut size={15} />
+              <span className="hidden lg:inline">{t('common.logout')}</span>
             </button>
           </div>
         </header>

@@ -273,7 +273,7 @@ export function ParentPortalPage() {
     const clsName = classes.find((c) => c.id === selectedChild.classId)?.name ?? '';
 
     return (
-      <AppShell title={selectedChild.fullName}>
+      <AppShell title={selectedChild.fullName} onBack={() => setSelectedChildId(null)} backLabel="Children">
         <div className="flex flex-col gap-4">
           <button
             type="button"

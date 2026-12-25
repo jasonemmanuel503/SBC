@@ -6,7 +6,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { PWAUpdatePrompt } from '@/components/ui/PWAUpdatePrompt';
 import { attachAndroidBackButton, syncNativeStatusBar } from '@/lib/nativeBridge';
 import { recordRouteView } from '@/lib/monitoring';
-import { PALETTE_PRESETS } from '@/lib/roleConfig';
+import { getHomePathForRole, PALETTE_PRESETS } from '@/lib/roleConfig';
 
 // Eager entry routes for instant first paint on low-end Android devices
 import { LandingPage } from '@/features/auth/LandingPage';
@@ -135,10 +135,13 @@ function AppLifecycleBridge() {
   const location = useLocation();
   const navigate = useNavigate();
   const palette = useAppStore((s) => s.palette);
+  const pushRoute = useAppStore((s) => s.pushRoute);
+  const popPreviousRoute = useAppStore((s) => s.popPreviousRoute);
 
   useEffect(() => {
     recordRouteView(location.pathname);
-  }, [location.pathname]);
+    pushRoute(`${location.pathname}${location.search}`);
+  }, [location.pathname, location.search, pushRoute]);
 
   useEffect(() => {
     const preset = PALETTE_PRESETS[palette] ?? PALETTE_PRESETS.emerald;
@@ -147,13 +150,16 @@ function AppLifecycleBridge() {
 
   useEffect(() => {
     return attachAndroidBackButton(() => {
-      if (location.pathname !== '/' && location.pathname !== '/app/teacher' && location.pathname !== '/app/overview') {
-        navigate(-1);
+      const activeSession = useAppStore.getState().session;
+      const home = activeSession ? getHomePathForRole(activeSession.activeRole) : '/';
+      if (location.pathname !== '/' && location.pathname !== home) {
+        const target = popPreviousRoute(home);
+        navigate(target, { replace: true });
         return true;
       }
       return false;
     });
-  }, [location.pathname, navigate]);
+  }, [location.pathname, navigate, popPreviousRoute]);
 
   return null;
 }

@@ -141,7 +141,7 @@ export function LoginPage() {
         <div className="max-w-[420px] w-full mx-auto flex flex-col gap-5">
           <button
             type="button"
-            onClick={() => navigate(entry === 'admin' ? '/sections' : '/')}
+            onClick={() => navigate('/')}
             className="self-start inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--mut)] hover:text-[var(--ink)] cursor-pointer"
           >
             <LuArrowLeft size={14} /> {t('common.back')}

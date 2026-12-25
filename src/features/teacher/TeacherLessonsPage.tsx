@@ -129,7 +129,10 @@ export function TeacherLessonsPage({ initialTab = 'log' }: { initialTab?: 'log' 
   }, [lessons, classes, subjects, currentMonth]);
 
   return (
-    <AppShell title={tab === 'ai' ? t('nav.aiLessonPrep') : t('nav.lessons')}>
+    <AppShell
+      title={tab === 'ai' ? t('nav.aiLessonPrep') : t('nav.lessons')}
+      onBack={initialTab === 'log' && tab === 'ai' ? () => setTab('log') : undefined}
+    >
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">

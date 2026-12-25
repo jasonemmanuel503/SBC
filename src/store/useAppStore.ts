@@ -66,6 +66,9 @@ interface AppState {
   welcomeOpen: boolean;
   saveState: 'idle' | 'saving' | 'saved';
   toastMessage: string | null;
+  routeHistory: string[];
+  pushRoute: (path: string) => void;
+  popPreviousRoute: (fallbackPath: string) => string;
   login: (session: AppSession, showWelcome?: boolean, token?: string | null) => void;
   setAuthToken: (token: string | null) => void;
   logout: () => void;
@@ -98,6 +101,43 @@ export const useAppStore = create<AppState>((set) => ({
   welcomeOpen: false,
   saveState: 'saved',
   toastMessage: null,
+  routeHistory: [],
+
+  pushRoute: (path) =>
+    set((state) => {
+      const current = state.routeHistory;
+      if (current[current.length - 1] === path) return state;
+      const next = [...current, path];
+      if (next.length > 40) next.splice(0, next.length - 40);
+      return { routeHistory: next };
+    }),
+
+  popPreviousRoute: (fallbackPath) => {
+    let target = fallbackPath;
+    set((state) => {
+      const copy = [...state.routeHistory];
+      // Drop current route from the top
+      copy.pop();
+      // Skip auth/public routes so Back never accidentally kicks a signed-in user out
+      while (copy.length > 0) {
+        const candidate = copy[copy.length - 1];
+        if (
+          candidate === '/' ||
+          candidate.startsWith('/login') ||
+          candidate.startsWith('/activate') ||
+          candidate.startsWith('/sections')
+        ) {
+          copy.pop();
+          continue;
+        }
+        target = candidate;
+        return { routeHistory: copy };
+      }
+      target = fallbackPath;
+      return { routeHistory: [fallbackPath] };
+    });
+    return target;
+  },
 
   login: (session, showWelcome = true, token = null) =>
     set({
@@ -106,6 +146,7 @@ export const useAppStore = create<AppState>((set) => ({
       welcomeOpen: showWelcome,
       mobileDrawerOpen: false,
       accountOverlayOpen: false,
+      routeHistory: [],
     }),
 
   setAuthToken: (authToken) => set({ authToken }),
@@ -117,6 +158,7 @@ export const useAppStore = create<AppState>((set) => ({
       welcomeOpen: false,
       mobileDrawerOpen: false,
       accountOverlayOpen: false,
+      routeHistory: [],
     }),
 
   switchRole: (role) =>
@@ -127,6 +169,7 @@ export const useAppStore = create<AppState>((set) => ({
         accountOverlayOpen: false,
         mobileDrawerOpen: false,
         welcomeOpen: true,
+        routeHistory: [],
       };
     }),
 
