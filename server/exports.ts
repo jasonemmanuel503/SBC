@@ -365,7 +365,11 @@ export async function buildExcelWorkbookBuffer(payload: ExcelExportPayload): Pro
     payload.columns.forEach((col, cIdx) => {
       const cell = row.getCell(cIdx + 1);
       const val = rowData[col.key];
-      cell.value = val === undefined || val === null ? '' : val;
+      if (typeof val === 'string' && /^[=+\-@\t\r]/.test(val)) {
+        cell.value = `'${val}`;
+      } else {
+        cell.value = val === undefined || val === null ? '' : val;
+      }
       cell.border = {
         bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
         left: { style: 'thin', color: { argb: 'FFE5E7EB' } },

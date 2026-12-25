@@ -397,6 +397,34 @@ export interface Database {
         };
         Returns: Json;
       };
+      forward_mark_sheet_to_principal: {
+        Args: {
+          p_sheet_id: string;
+        };
+        Returns: Json;
+      };
+      publish_mark_sheet_results: {
+        Args: {
+          p_class_id: string;
+          p_evaluation_id?: string | null;
+        };
+        Returns: Json;
+      };
+      verify_lesson: {
+        Args: {
+          p_lesson_id: string;
+          p_status: string;
+          p_note?: string;
+        };
+        Returns: Json;
+      };
+      transition_payroll_status: {
+        Args: {
+          p_run_id: string;
+          p_target_status: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

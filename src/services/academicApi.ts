@@ -9,12 +9,14 @@ import type {
   LateArrival,
   LessonLog,
   LessonSubmission,
+  LessonVerification,
   MarkEntry,
   MarkSheet,
   MarkSheetVersion,
   ReportCardCustomization,
   ReportClassBatch,
   ReportWorkflowStatus,
+  RoleKey,
 } from '@/types/domain';
 import { compileAnnualClassReportCards, compileClassReportCards } from '@/lib/marks';
 import { queueSyncMutation } from '@/lib/offlineDb';
@@ -26,6 +28,7 @@ import { db, delay } from '@/services/mock/db';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const markSheetVersions: MarkSheetVersion[] = [];
 const lessonSubmissions: LessonSubmission[] = [];
+const lessonVerifications: LessonVerification[] = [];
 
 function sortStudentsAlpha(classId: string) {
   return [...db.students]
@@ -173,6 +176,81 @@ export const marksService = {
       ),
       40
     );
+  },
+  async forwardSheetToPrincipal(
+    sheetId: string,
+    actorName: string
+  ): Promise<MarkSheet | undefined> {
+    const sheet = db.markSheets.find((s) => s.id === sheetId);
+    if (!sheet) return undefined;
+    if (sheet.status === 'Locked') return structuredClone(sheet);
+    const now = new Date().toISOString();
+
+    if (isSupabaseConfigured && supabase && UUID_RE.test(sheet.id)) {
+      await supabase.rpc('forward_mark_sheet_to_principal', { p_sheet_id: sheet.id });
+    }
+
+    sheet.status = 'Sent to Principal';
+    sheet.forwardedAt = now;
+    sheet.updatedAt = now;
+    const clsName = db.classes.find((c) => c.id === sheet.classId)?.name ?? sheet.classId;
+    const subName = db.subjects.find((s) => s.id === sheet.subjectId)?.name ?? sheet.subjectId;
+    publishSchoolEvent({
+      schoolId: sheet.schoolId,
+      targetRole: 'principal',
+      kind: 'mark_sheet_forwarded',
+      title: `Forwarded mark sheet`,
+      message: `${actorName} forwarded ${subName} (${clsName}, E${sheet.evaluation}) v${sheet.version ?? 1} to Principal.`,
+      payload: { sheetId: sheet.id, version: sheet.version ?? 1 },
+    });
+    return delay(structuredClone(sheet), 80);
+  },
+  async publishResults(params: {
+    classId: string;
+    evaluation?: 1 | 2 | 3 | 4 | 5 | 6;
+    term?: 1 | 2 | 3;
+    actorRole: RoleKey;
+    actorName: string;
+    allowedRoles: Array<'principal' | 'vp'>;
+  }): Promise<number> {
+    const canPublish =
+      params.actorRole === 'platform' ||
+      params.allowedRoles.includes(params.actorRole as 'principal' | 'vp');
+    if (!canPublish) {
+      throw new Error('Your role is not authorized to publish results to parents.');
+    }
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase && UUID_RE.test(params.classId)) {
+      await supabase.rpc('publish_mark_sheet_results', {
+        p_class_id: params.classId,
+        p_evaluation_id: params.evaluation ? String(params.evaluation) : null,
+      });
+    }
+    let count = 0;
+    for (const s of db.markSheets) {
+      if (s.classId !== params.classId) continue;
+      if (params.evaluation && s.evaluation !== params.evaluation) continue;
+      if (params.term && s.term !== params.term) continue;
+      if (s.status === 'Sent to Principal' || s.status === 'Locked') {
+        s.status = 'Locked';
+        s.publishedAt = now;
+        s.publishedBy = params.actorName;
+        s.updatedAt = now;
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      const clsName = db.classes.find((c) => c.id === params.classId)?.name ?? params.classId;
+      publishSchoolEvent({
+        schoolId: db.schools[0].id,
+        targetRole: 'parent',
+        kind: 'results_published',
+        title: `Results published`,
+        message: `${params.actorName} published ${count} sheet(s) for ${clsName}.`,
+        payload: { classId: params.classId, evaluation: params.evaluation, term: params.term, count },
+      });
+    }
+    return delay(count, 100);
   },
   updateSheetStatus(sheetId: string, status: MarkSheet['status']): Promise<MarkSheet | undefined> {
     const sheet = db.markSheets.find((s) => s.id === sheetId);
@@ -351,6 +429,41 @@ export const lessonService = {
     db.lessons.splice(idx, 1);
     void queueSyncMutation('lesson', id, 'delete', { id }, new Date().toISOString());
     return delay(true, 100);
+  },
+  listVerifications(): Promise<LessonVerification[]> {
+    return delay(structuredClone(lessonVerifications), 40);
+  },
+  async verifyLesson(
+    lessonId: string,
+    status: 'Verified' | 'Flagged',
+    note: string,
+    verifiedBy: string
+  ): Promise<LessonVerification> {
+    const now = new Date().toISOString();
+    if (isSupabaseConfigured && supabase && UUID_RE.test(lessonId)) {
+      await supabase.rpc('verify_lesson', {
+        p_lesson_id: lessonId,
+        p_status: status.toLowerCase(),
+        p_note: note,
+      });
+    }
+    const existingIdx = lessonVerifications.findIndex((v) => v.lessonId === lessonId);
+    const row: LessonVerification = { lessonId, status, note: note.trim(), verifiedBy, verifiedAt: now };
+    if (existingIdx === -1) lessonVerifications.unshift(row);
+    else lessonVerifications[existingIdx] = row;
+
+    const lesson = db.lessons.find((l) => l.id === lessonId);
+    if (lesson) {
+      publishSchoolEvent({
+        schoolId: lesson.schoolId,
+        targetRole: 'teacher',
+        kind: 'lesson_verified',
+        title: `Lesson ${status.toLowerCase()}`,
+        message: `${verifiedBy} marked "${lesson.title}" as ${status}${note ? `: ${note}` : '.'}`,
+        payload: { lessonId, status, note },
+      });
+    }
+    return delay(structuredClone(row), 70);
   },
 };
 
@@ -552,6 +665,21 @@ export const attendanceService = {
     };
     db.disciplineRemarks.unshift(item);
     return delay(structuredClone(item), 110);
+  },
+  updateDisciplineRemark(
+    id: string,
+    patch: Partial<Pick<DisciplineRemark, 'category' | 'note' | 'date'>>
+  ): Promise<DisciplineRemark | undefined> {
+    const item = db.disciplineRemarks.find((d) => d.id === id);
+    if (!item) return delay(undefined);
+    Object.assign(item, patch);
+    return delay(structuredClone(item), 90);
+  },
+  deleteDisciplineRemark(id: string): Promise<boolean> {
+    const idx = db.disciplineRemarks.findIndex((d) => d.id === id);
+    if (idx === -1) return delay(false);
+    db.disciplineRemarks.splice(idx, 1);
+    return delay(true, 80);
   },
 };
 

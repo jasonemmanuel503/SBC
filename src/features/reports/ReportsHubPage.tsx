@@ -1,10 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LuDownload, LuFileSpreadsheet, LuPrinter } from 'react-icons/lu';
+import type {
+  AbsenceEntry,
+  ClassRoom,
+  MarkSheet,
+  PaymentRecord,
+  PayrollLine,
+  StaffMember,
+  Student,
+  Subject,
+} from '@/types/domain';
 import { downloadBlobFromApi } from '@/lib/apiClient';
 import { directoryService } from '@/services/schoolApi';
 import { attendanceService, marksService } from '@/services/academicApi';
 import { financeService } from '@/services/financeApi';
+import { formatDateShort, formatFcfa, periodsToHours } from '@/lib/format';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { PaperPreview } from '@/components/layout/PaperPreview';
@@ -13,7 +24,7 @@ import { Badge, Button, Card } from '@/components/ui/primitives';
 const SHEETS = [
   { id: 'marks', title: 'Class Mark Sheet (A4)', orientation: 'portrait' as const, desc: 'Student CA, Exam, Average, Grade & Pass/Fail summary.' },
   { id: 'master', title: 'Master Evaluation Sheet (Landscape)', orientation: 'landscape' as const, desc: 'All subjects across a class with ranks and combined averages.' },
-  { id: 'absences', title: 'Student Absences Report', orientation: 'portrait' as const, desc: 'Monthly absences in periods and hours with justified split.' },
+  { id: 'absences', title: 'Student Absences Report', orientation: 'landscape' as const, desc: 'Monthly absences in periods and hours with justified split.' },
   { id: 'periods', title: 'Teacher Periods Log', orientation: 'portrait' as const, desc: 'Verified teaching periods and lessons submitted per teacher.' },
   { id: 'payroll', title: 'Monthly Payroll Sheet (Landscape)', orientation: 'landscape' as const, desc: 'Base salary, extra periods, deductions, and net payable.' },
   { id: 'fees', title: 'Fee Collection Ledger', orientation: 'landscape' as const, desc: 'Installment payments, MTN MoMo / Orange Money / AFG Bank references, balances.' },
@@ -25,25 +36,45 @@ export function ReportsHubPage() {
   const [previewSheet, setPreviewSheet] = useState<(typeof SHEETS)[number] | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
 
+  const [students, setStudents] = useState<Student[]>([]);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [classes, setClasses] = useState<ClassRoom[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [absences, setAbsences] = useState<AbsenceEntry[]>([]);
+  const [markSheets, setMarkSheets] = useState<MarkSheet[]>([]);
+  const [payroll, setPayroll] = useState<PayrollLine[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+
+  useEffect(() => {
+    void Promise.all([
+      directoryService.listStudents(),
+      directoryService.listStaff(),
+      directoryService.listClasses(),
+      directoryService.listSubjects(),
+      attendanceService.listAbsences(),
+      marksService.listSheets(),
+      financeService.listPayroll(),
+      financeService.listPayments(),
+    ]).then(([stu, stf, cls, sub, abs, ms, pay, pmt]) => {
+      setStudents(stu);
+      setStaff(stf);
+      setClasses(cls);
+      setSubjects(sub);
+      setAbsences(abs);
+      setMarkSheets(ms);
+      setPayroll(pay);
+      setPayments(pmt);
+    });
+  }, []);
+
+  const className = (id: string) => classes.find((c) => c.id === id)?.name ?? id;
+  const studentName = (id: string) => students.find((s) => s.id === id)?.fullName ?? id;
+  const staffName = (id: string) => staff.find((s) => s.id === id)?.fullName ?? id;
+  const subjName = (id: string) => subjects.find((s) => s.id === id)?.name ?? id;
+
   const handleExcelDownload = async (sheet: (typeof SHEETS)[number]) => {
     setExportingId(sheet.id);
     try {
-      const [students, staff, classes, subjects, absences, sheets, payroll, payments] = await Promise.all([
-        directoryService.listStudents(),
-        directoryService.listStaff(),
-        directoryService.listClasses(),
-        directoryService.listSubjects(),
-        attendanceService.listAbsences(),
-        marksService.listSheets(),
-        financeService.listPayroll(),
-        financeService.listPayments(),
-      ]);
-
-      const className = (id: string) => classes.find((c) => c.id === id)?.name ?? id;
-      const studentName = (id: string) => students.find((s) => s.id === id)?.fullName ?? id;
-      const staffName = (id: string) => staff.find((s) => s.id === id)?.fullName ?? id;
-      const subjName = (id: string) => subjects.find((s) => s.id === id)?.name ?? id;
-
       let columns: Array<{ header: string; key: string; width?: number }> = [];
       let rows: Array<Record<string, string | number | boolean | null>> = [];
 
@@ -57,7 +88,7 @@ export function ReportsHubPage() {
           { header: 'Exam (/20)', key: 'exam', width: 12 },
           { header: 'Absent', key: 'absent', width: 10 },
         ];
-        rows = sheets.flatMap((sh) =>
+        rows = markSheets.flatMap((sh) =>
           sh.entries.map((en) => ({
             className: className(sh.classId),
             subjectName: subjName(sh.subjectId),
@@ -165,6 +196,146 @@ export function ReportsHubPage() {
     }
   };
 
+  const renderPreviewTable = (sheetId: string) => {
+    if (sheetId === 'marks' || sheetId === 'master') {
+      const sample = markSheets.flatMap((sh) =>
+        sh.entries.slice(0, 8).map((en) => ({ sh, en }))
+      ).slice(0, 30);
+      return (
+        <table className="w-full border-collapse border border-black text-xs">
+          <thead>
+            <tr className="bg-[#eef3f1]">
+              <th className="border border-black p-1.5 text-left">Class</th>
+              <th className="border border-black p-1.5 text-left">Subject</th>
+              <th className="border border-black p-1.5 text-center">Eval</th>
+              <th className="border border-black p-1.5 text-left">Student</th>
+              <th className="border border-black p-1.5 text-center">CA</th>
+              <th className="border border-black p-1.5 text-center">Exam</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sample.map(({ sh, en }, idx) => (
+              <tr key={`${sh.id}-${en.studentId}-${idx}`}>
+                <td className="border border-black p-1.5">{className(sh.classId)}</td>
+                <td className="border border-black p-1.5">{subjName(sh.subjectId)}</td>
+                <td className="border border-black p-1.5 text-center">E{sh.evaluation}</td>
+                <td className="border border-black p-1.5 font-semibold">{studentName(en.studentId)}</td>
+                <td className="border border-black p-1.5 text-center">{en.ca ?? '—'}</td>
+                <td className="border border-black p-1.5 text-center">{en.examAbsent ? 'ABS' : en.exam ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    if (sheetId === 'absences') {
+      return (
+        <table className="w-full border-collapse border border-black text-xs">
+          <thead>
+            <tr className="bg-[#eef3f1]">
+              <th className="border border-black p-1.5 text-left">Date</th>
+              <th className="border border-black p-1.5 text-left">Student</th>
+              <th className="border border-black p-1.5 text-left">Class</th>
+              <th className="border border-black p-1.5 text-center">Periods / Hours</th>
+              <th className="border border-black p-1.5 text-center">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {absences.map((a) => (
+              <tr key={a.id}>
+                <td className="border border-black p-1.5">{formatDateShort(a.date)}</td>
+                <td className="border border-black p-1.5 font-semibold">{studentName(a.studentId)}</td>
+                <td className="border border-black p-1.5">{className(a.classId)}</td>
+                <td className="border border-black p-1.5 text-center">{a.periodsCount}P ({periodsToHours(a.periodsCount)})</td>
+                <td className="border border-black p-1.5 text-center">{a.justified ? 'Justified' : 'Unjustified'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    if (sheetId === 'periods') {
+      return (
+        <table className="w-full border-collapse border border-black text-xs">
+          <thead>
+            <tr className="bg-[#eef3f1]">
+              <th className="border border-black p-1.5 text-left">Teacher</th>
+              <th className="border border-black p-1.5 text-center">Taught</th>
+              <th className="border border-black p-1.5 text-center">Contract</th>
+              <th className="border border-black p-1.5 text-center">Extra</th>
+            </tr>
+          </thead>
+          <tbody>
+            {payroll.map((p) => (
+              <tr key={p.id}>
+                <td className="border border-black p-1.5 font-semibold">{staffName(p.staffId)}</td>
+                <td className="border border-black p-1.5 text-center">{p.periodsTaught}P</td>
+                <td className="border border-black p-1.5 text-center">{p.contractPeriods}P</td>
+                <td className="border border-black p-1.5 text-center">{p.extraPeriods}P</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    if (sheetId === 'payroll') {
+      return (
+        <table className="w-full border-collapse border border-black text-xs">
+          <thead>
+            <tr className="bg-[#eef3f1]">
+              <th className="border border-black p-1.5 text-left">Staff</th>
+              <th className="border border-black p-1.5 text-right">Base</th>
+              <th className="border border-black p-1.5 text-right">Extra</th>
+              <th className="border border-black p-1.5 text-right">Net Pay</th>
+              <th className="border border-black p-1.5 text-center">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {payroll.map((p) => (
+              <tr key={p.id}>
+                <td className="border border-black p-1.5 font-semibold">{staffName(p.staffId)}</td>
+                <td className="border border-black p-1.5 text-right">{formatFcfa(p.baseSalary)}</td>
+                <td className="border border-black p-1.5 text-right">{formatFcfa(p.extraPay)}</td>
+                <td className="border border-black p-1.5 text-right font-bold">{formatFcfa(p.netPay)}</td>
+                <td className="border border-black p-1.5 text-center">{p.status}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    return (
+      <table className="w-full border-collapse border border-black text-xs">
+        <thead>
+          <tr className="bg-[#eef3f1]">
+            <th className="border border-black p-1.5 text-left">Receipt</th>
+            <th className="border border-black p-1.5 text-left">Date</th>
+            <th className="border border-black p-1.5 text-left">Student</th>
+            <th className="border border-black p-1.5 text-right">Amount</th>
+            <th className="border border-black p-1.5 text-center">Method</th>
+            <th className="border border-black p-1.5 text-center">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {payments.map((p) => (
+            <tr key={p.id}>
+              <td className="border border-black p-1.5 font-mono">{p.receiptNo}</td>
+              <td className="border border-black p-1.5">{formatDateShort(p.date)}</td>
+              <td className="border border-black p-1.5 font-semibold">{studentName(p.studentId)}</td>
+              <td className="border border-black p-1.5 text-right font-bold">{formatFcfa(p.amount)}</td>
+              <td className="border border-black p-1.5 text-center">{p.method}</td>
+              <td className="border border-black p-1.5 text-center">{p.status}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  };
+
   return (
     <AppShell title={t('nav.reports')}>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -204,25 +375,9 @@ export function ReportsHubPage() {
         title={previewSheet?.title ?? ''}
         orientation={previewSheet?.orientation}
         subtitle={`Official bilingual preview · ${school.academicYear}`}
+        onExportExcel={previewSheet ? () => void handleExcelDownload(previewSheet) : undefined}
       >
-        <div className="text-xs text-[#333] leading-relaxed">
-          <p className="mb-3">Official print layout uses the bilingual Cameroon header above (English on the left, French on the right).</p>
-          <table className="w-full border-collapse border border-[#ccc] text-xs">
-            <thead>
-              <tr className="bg-[#eef3f1]">
-                <th className="border border-[#ccc] p-2 text-left">Ref</th>
-                <th className="border border-[#ccc] p-2 text-left">Item</th>
-                <th className="border border-[#ccc] p-2 text-left">Detail</th>
-                <th className="border border-[#ccc] p-2 text-right">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td className="border border-[#ccc] p-2">01</td><td className="border border-[#ccc] p-2 font-semibold">Form 4 Arts</td><td className="border border-[#ccc] p-2">15 students · Term 1</td><td className="border border-[#ccc] p-2 text-right">13.51/20</td></tr>
-              <tr><td className="border border-[#ccc] p-2">02</td><td className="border border-[#ccc] p-2 font-semibold">Form 4 Science</td><td className="border border-[#ccc] p-2">28 students · Term 1</td><td className="border border-[#ccc] p-2 text-right">14.08/20</td></tr>
-              <tr><td className="border border-[#ccc] p-2">03</td><td className="border border-[#ccc] p-2 font-semibold">December Payroll</td><td className="border border-[#ccc] p-2">10 staff lines</td><td className="border border-[#ccc] p-2 text-right">1,494,100 FCFA</td></tr>
-            </tbody>
-          </table>
-        </div>
+        {previewSheet ? renderPreviewTable(previewSheet.id) : null}
       </PaperPreview>
     </AppShell>
   );

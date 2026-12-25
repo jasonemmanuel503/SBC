@@ -60,16 +60,120 @@ export const financeService = {
   listPayroll(month = '2026-12'): Promise<PayrollLine[]> {
     return delay(structuredClone(db.payroll.filter((p) => p.month === month)));
   },
+  isPayrollMonthLocked(month = '2026-12'): boolean {
+    const rows = db.payroll.filter((p) => p.month === month);
+    return rows.length > 0 && rows.every((r) => r.status === 'Approved' || r.status === 'Paid');
+  },
+  computeMonthlyPayroll(params: {
+    month: string;
+    staff: Array<{
+      id: string;
+      contractType: 'Permanent' | 'Part-time' | 'Admin' | 'Sponsor';
+      rateCardId?: string;
+      overrideBaseSalary?: number | null;
+      overridePeriodRate?: number | null;
+      overrideExtraRate?: number | null;
+      monthlyContractPeriods?: number;
+    }>;
+    lessons: Array<{ teacherId: string; date: string; periodCodes: string[] }>;
+    extraPeriodRule: 'above_contract' | 'always' | 'never';
+    defaultExtraRate: number;
+  }): Promise<{ lines: PayrollLine[]; locked: boolean }> {
+    if (this.isPayrollMonthLocked(params.month)) {
+      return delay({
+        lines: structuredClone(db.payroll.filter((p) => p.month === params.month)),
+        locked: true,
+      }, 60);
+    }
+
+    const teachingStaff = params.staff.filter((s) => s.contractType !== 'Sponsor');
+    const nextLines: PayrollLine[] = teachingStaff.map((person) => {
+      const card =
+        db.rateCards.find((rc) => rc.id === person.rateCardId) ??
+        db.rateCards.find(
+          (rc) => rc.contractType === (person.contractType === 'Part-time' ? 'Part-time' : 'Permanent')
+        ) ??
+        db.rateCards[0];
+
+      const monthLessons = params.lessons.filter(
+        (l) => l.teacherId === person.id && l.date.slice(0, 7) === params.month
+      );
+      const periodsTaught = monthLessons.reduce((sum, l) => sum + l.periodCodes.length, 0);
+
+      const existing = db.payroll.find((p) => p.month === params.month && p.staffId === person.id);
+      if (person.contractType === 'Part-time') {
+        const periodRate = person.overridePeriodRate ?? card?.periodRate ?? params.defaultExtraRate;
+        const grossTotal = periodsTaught * periodRate;
+        return {
+          id: existing?.id ?? `pay-${params.month}-${person.id}`,
+          schoolId: db.schools[0].id,
+          staffId: person.id,
+          month: params.month,
+          baseSalary: 0,
+          periodsTaught,
+          contractPeriods: 0,
+          extraPeriods: 0,
+          extraPeriodRate: periodRate,
+          extraPay: 0,
+          grossTotal,
+          deductions: existing?.deductions ?? 0,
+          netPay: grossTotal - (existing?.deductions ?? 0),
+          status: existing?.status === 'Verified' ? 'Verified' : 'Draft',
+        };
+      }
+
+      const baseSalary = person.overrideBaseSalary ?? card?.baseSalary ?? 180000;
+      const contractPeriods = person.monthlyContractPeriods ?? card?.contractPeriodsPerMonth ?? 36;
+      const extraPeriodRate = person.overrideExtraRate ?? card?.extraPeriodRate ?? params.defaultExtraRate;
+      const extraPeriods =
+        params.extraPeriodRule === 'never'
+          ? 0
+          : params.extraPeriodRule === 'always'
+          ? periodsTaught
+          : Math.max(0, periodsTaught - contractPeriods);
+      const extraPay = extraPeriods * extraPeriodRate;
+      const grossTotal = baseSalary + extraPay;
+
+      return {
+        id: existing?.id ?? `pay-${params.month}-${person.id}`,
+        schoolId: db.schools[0].id,
+        staffId: person.id,
+        month: params.month,
+        baseSalary,
+        periodsTaught,
+        contractPeriods,
+        extraPeriods,
+        extraPeriodRate,
+        extraPay,
+        grossTotal,
+        deductions: existing?.deductions ?? 0,
+        netPay: grossTotal - (existing?.deductions ?? 0),
+        status: existing?.status === 'Verified' ? 'Verified' : 'Draft',
+      };
+    });
+
+    db.payroll = [
+      ...db.payroll.filter((p) => p.month !== params.month),
+      ...nextLines,
+    ];
+    return delay({ lines: structuredClone(nextLines), locked: false }, 100);
+  },
   updatePayrollStatus(id: string, status: PayrollLine['status']): Promise<PayrollLine | undefined> {
     const line = db.payroll.find((p) => p.id === id);
     if (!line) return delay(undefined);
+    if ((line.status === 'Approved' || line.status === 'Paid') && status !== 'Paid') {
+      return delay(undefined);
+    }
     line.status = status;
     return delay(structuredClone(line), 100);
   },
   approveAllPayroll(month = '2026-12'): Promise<number> {
     let count = 0;
     db.payroll.forEach((p) => {
-      if (p.month === month && (p.status === 'Draft' || p.status === 'Awaiting approval')) {
+      if (
+        p.month === month &&
+        (p.status === 'Draft' || p.status === 'Verified' || p.status === 'Awaiting approval')
+      ) {
         p.status = 'Approved';
         count += 1;
       }

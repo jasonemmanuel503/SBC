@@ -3,13 +3,17 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 
 export type RealtimeEventKind =
   | 'mark_sheet_sent'
+  | 'mark_sheet_forwarded'
+  | 'results_published'
   | 'attendance_absences'
-  | 'lesson_submission';
+  | 'lesson_submission'
+  | 'lesson_verified'
+  | 'payroll_updated';
 
 export interface SchoolRealtimeEvent {
   id: string;
   schoolId: string;
-  targetRole: 'vp' | 'dm' | 'principal' | 'admin';
+  targetRole: 'vp' | 'dm' | 'principal' | 'accountant' | 'parent' | 'teacher' | 'admin';
   kind: RealtimeEventKind;
   title: string;
   message: string;

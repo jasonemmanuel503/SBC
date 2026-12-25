@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Area,
@@ -9,6 +10,9 @@ import {
   YAxis,
 } from 'recharts';
 import { LuGraduationCap, LuTrendingUp, LuWallet } from 'react-icons/lu';
+import type { FeeInstallment, Student } from '@/types/domain';
+import { directoryService } from '@/services/schoolApi';
+import { financeService } from '@/services/financeApi';
 import { REVENUE_BY_SECTION_DATA } from '@/services/mock/seedAcademic';
 import { formatFcfa } from '@/lib/format';
 import { AppShell } from '@/components/layout/AppShell';
@@ -16,6 +20,23 @@ import { Badge, Card, KpiCard } from '@/components/ui/primitives';
 
 export function SponsorRevenuePage() {
   const { t } = useTranslation();
+  const [installments, setInstallments] = useState<FeeInstallment[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+
+  useEffect(() => {
+    void Promise.all([
+      financeService.listInstallments(),
+      directoryService.listStudents(),
+    ]).then(([ins, st]) => {
+      setInstallments(ins);
+      setStudents(st);
+    });
+  }, []);
+
+  const totalDue = installments.reduce((sum, i) => sum + i.amount, 0);
+  const totalPaid = installments.reduce((sum, i) => sum + i.paidAmount, 0);
+  const rate = totalDue > 0 ? Math.round((totalPaid / totalDue) * 100) : 0;
+
   const monthly = REVENUE_BY_SECTION_DATA.map((d) => ({
     month: d.month,
     total: d.secondary + d.primary + d.nursery,
@@ -26,9 +47,21 @@ export function SponsorRevenuePage() {
     <AppShell title={t('nav.revenue')}>
       <div className="flex flex-col gap-5">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <KpiCard icon={<LuWallet size={18} />} value={formatFcfa(74500000)} label="Total projected annual revenue" />
-          <KpiCard icon={<LuTrendingUp size={18} />} iconTone="blue" value={formatFcfa(45900000)} label="Secondary collected to date" sub="Primary & Nursery Phase 8" />
-          <KpiCard icon={<LuGraduationCap size={18} />} iconTone="amber" value="248" label="Secondary enrollment" sub="92% retention rate" />
+          <KpiCard icon={<LuWallet size={18} />} value={formatFcfa(totalDue)} label="Total billed tuition" />
+          <KpiCard
+            icon={<LuTrendingUp size={18} />}
+            iconTone="blue"
+            value={formatFcfa(totalPaid)}
+            label="Collected to date"
+            sub={`${rate}% collection rate`}
+          />
+          <KpiCard
+            icon={<LuGraduationCap size={18} />}
+            iconTone="amber"
+            value={students.length}
+            label="Active enrolled students"
+            sub="Secondary live ledger"
+          />
         </div>
 
         <Card className="flex flex-col gap-3">
@@ -39,7 +72,7 @@ export function SponsorRevenuePage() {
             </div>
             <Badge tone="primary">Read-only</Badge>
           </div>
-          <div className="h-[280px] w-full">
+          <div className="h-[280px] w-full" aria-label="Cumulative collection trend area chart">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={monthly}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e3ebe8" vertical={false} />

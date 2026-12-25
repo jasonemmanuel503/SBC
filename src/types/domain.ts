@@ -257,6 +257,9 @@ export interface MarkSheet {
   status: 'Draft' | 'Sent to VP' | 'Sent to Principal' | 'Locked';
   updatedAt: string;
   submittedAt?: string;
+  forwardedAt?: string;
+  publishedAt?: string;
+  publishedBy?: string;
   version?: number;
   entries: MarkEntry[];
 }
@@ -305,6 +308,14 @@ export interface LessonSubmission {
   lessonCount: number;
   totalPeriods: number;
   sentAt: string;
+}
+
+export interface LessonVerification {
+  lessonId: string;
+  status: 'Verified' | 'Flagged';
+  note: string;
+  verifiedBy: string;
+  verifiedAt: string;
 }
 
 export interface AttendanceRecord {
@@ -385,7 +396,7 @@ export interface PayrollLine {
   grossTotal: number;
   deductions: number;
   netPay: number;
-  status: 'Draft' | 'Awaiting approval' | 'Approved' | 'Paid';
+  status: 'Draft' | 'Verified' | 'Awaiting approval' | 'Approved' | 'Paid';
 }
 
 export interface FeeInstallment {

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LuBadgeCheck, LuCheckCheck, LuPrinter } from 'react-icons/lu';
+import { LuBadgeCheck, LuCheckCheck, LuDownload, LuLock, LuPrinter, LuRefreshCw } from 'react-icons/lu';
 import type { PayrollLine, StaffMember } from '@/types/domain';
 import { financeService } from '@/services/financeApi';
 import { directoryService } from '@/services/schoolApi';
+import { lessonService } from '@/services/academicApi';
+import { afgBankExporter, triggerCsvDownload } from '@/lib/bankExporter';
 import { formatFcfa, formatMonthLabel } from '@/lib/format';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
@@ -12,57 +14,127 @@ import { Badge, Button, Card, KpiCard } from '@/components/ui/primitives';
 
 export function PayrollPage() {
   const { t } = useTranslation();
-  const { session, language, showToast } = useAppStore();
+  const { school, session, language, showToast } = useAppStore();
+  const [month, setMonth] = useState('2026-12');
   const [lines, setLines] = useState<PayrollLine[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [printOpen, setPrintOpen] = useState(false);
 
   const load = () => {
-    void Promise.all([financeService.listPayroll('2026-12'), directoryService.listStaff()]).then(([l, s]) => {
+    void Promise.all([
+      financeService.listPayroll(month),
+      directoryService.listStaff(),
+    ]).then(([l, s]) => {
       setLines(l);
       setStaff(s);
     });
   };
 
-  useEffect(load, []);
+  useEffect(load, [month]);
 
-  const canApprove = session?.activeRole === 'principal' || session?.activeRole === 'treasury';
+  const role = session?.activeRole ?? 'principal';
+  const canApprove = role === 'principal' || role === 'treasury' || role === 'platform';
+  const canMarkPaid = role === 'accountant' || role === 'treasury' || role === 'principal' || role === 'platform';
+  const isLocked = financeService.isPayrollMonthLocked(month);
+
   const totalNet = lines.reduce((s, l) => s + l.netPay, 0);
-  const awaiting = lines.filter((l) => l.status === 'Awaiting approval' || l.status === 'Draft').length;
+  const awaiting = lines.filter(
+    (l) => l.status === 'Draft' || l.status === 'Verified' || l.status === 'Awaiting approval'
+  ).length;
   const paidCount = lines.filter((l) => l.status === 'Paid').length;
 
+  const handleRecompute = async () => {
+    const [allStaff, allLessons] = await Promise.all([
+      directoryService.listStaff(),
+      lessonService.listLessons(),
+    ]);
+    const res = await financeService.computeMonthlyPayroll({
+      month,
+      staff: allStaff,
+      lessons: allLessons,
+      extraPeriodRule: school.extraPeriodRule,
+      defaultExtraRate: school.extraPeriodDefaultRate,
+    });
+    if (res.locked) {
+      showToast('This payroll month is already approved and locked.');
+      return;
+    }
+    setLines(res.lines);
+    showToast(`Computed ${res.lines.length} payroll line(s) for ${formatMonthLabel(month, language)}.`);
+  };
+
   const handleApproveAll = async () => {
-    const count = await financeService.approveAllPayroll('2026-12');
-    showToast(`Approved ${count} payroll line(s).`);
+    const count = await financeService.approveAllPayroll(month);
+    showToast(`Approved ${count} payroll line(s). Month is now locked.`);
     load();
   };
 
   const advanceLine = async (line: PayrollLine) => {
-    const next: PayrollLine['status'] =
-      line.status === 'Draft'
-        ? 'Awaiting approval'
-        : line.status === 'Awaiting approval'
-        ? 'Approved'
-        : 'Paid';
+    let next: PayrollLine['status'];
+    if (line.status === 'Draft') next = 'Verified';
+    else if (line.status === 'Verified' || line.status === 'Awaiting approval') {
+      if (!canApprove) {
+        showToast('Only the Principal or Treasury President can approve payroll.');
+        return;
+      }
+      next = 'Approved';
+    } else {
+      if (!canMarkPaid) {
+        showToast('Only the Accountant or Treasury President can mark payroll paid.');
+        return;
+      }
+      next = 'Paid';
+    }
     await financeService.updatePayrollStatus(line.id, next);
     showToast(`Updated payroll status to ${next}.`);
     load();
   };
 
+  const handleBankExport = () => {
+    const csv = afgBankExporter.exportCsv({ school, month, lines, staff });
+    triggerCsvDownload(`${school.abbr.toLowerCase()}-payroll-afg-${month}.csv`, csv);
+    showToast(`Exported ${afgBankExporter.label} (${lines.length} rows).`);
+  };
+
   return (
-    <AppShell title={session?.activeRole === 'treasury' ? t('nav.approvePayroll') : t('nav.payroll')}>
+    <AppShell title={role === 'treasury' ? t('nav.approvePayroll') : t('nav.payroll')}>
       <div className="flex flex-col gap-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <KpiCard icon={<LuBadgeCheck size={18} />} value={formatFcfa(totalNet)} label={`Net payroll · ${formatMonthLabel('2026-12', language)}`} />
-          <KpiCard icon={<LuBadgeCheck size={18} />} iconTone="amber" value={awaiting} label="Awaiting approval" />
+          <KpiCard icon={<LuBadgeCheck size={18} />} value={formatFcfa(totalNet)} label={`Net payroll · ${formatMonthLabel(month, language)}`} />
+          <KpiCard icon={<LuBadgeCheck size={18} />} iconTone="amber" value={awaiting} label="Pending sign-off" />
           <KpiCard icon={<LuBadgeCheck size={18} />} iconTone="blue" value={`${paidCount} / ${lines.length}`} label="Marked paid" />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm font-extrabold text-[var(--ink)]">
-            {formatMonthLabel('2026-12', language)} — Staff payroll
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+              className="h-9 rounded-[10px] border border-[var(--line)] bg-white px-3 text-xs font-bold text-[var(--ink)]"
+              aria-label="Payroll month"
+            >
+              <option value="2026-10">October 2026</option>
+              <option value="2026-11">November 2026</option>
+              <option value="2026-12">December 2026</option>
+              <option value="2027-01">January 2027</option>
+            </select>
+            {isLocked && (
+              <Badge tone="primary">
+                <span className="inline-flex items-center gap-1">
+                  <LuLock size={11} /> Locked
+                </span>
+              </Badge>
+            )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {!isLocked && (
+              <Button variant="secondary" size="sm" icon={<LuRefreshCw size={14} />} onClick={() => void handleRecompute()}>
+                Compute from lessons
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" icon={<LuDownload size={14} />} onClick={handleBankExport}>
+              AFG Bank CSV
+            </Button>
             <Button variant="secondary" size="sm" icon={<LuPrinter size={14} />} onClick={() => setPrintOpen(true)}>
               {t('common.printPreview')}
             </Button>
@@ -111,40 +183,60 @@ export function PayrollPage() {
                       <td className="py-3 px-4 text-right">
                         {line.status !== 'Paid' && (
                           <Button size="sm" variant="soft" onClick={() => void advanceLine(line)}>
-                            {line.status === 'Draft' ? 'Submit' : line.status === 'Awaiting approval' ? 'Approve' : 'Mark paid'}
+                            {line.status === 'Draft'
+                              ? 'Verify'
+                              : line.status === 'Verified' || line.status === 'Awaiting approval'
+                              ? 'Approve'
+                              : 'Mark paid'}
                           </Button>
                         )}
                       </td>
                     </tr>
                   );
                 })}
+                {lines.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-xs text-[var(--mut)]">
+                      No payroll run generated for {formatMonthLabel(month, language)} yet. Click “Compute from lessons”.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
         </Card>
       </div>
 
-      <PaperPreview open={printOpen} onClose={() => setPrintOpen(false)} title="Monthly Payroll Sheet — December 2026" orientation="landscape">
-        <table className="w-full text-xs border-collapse border border-[#ccc]">
+      <PaperPreview
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title={`Monthly Payroll Sheet — ${formatMonthLabel(month, language)}`}
+        subtitle={`Net total: ${formatFcfa(totalNet)} · ${lines.length} staff member(s)`}
+        orientation="landscape"
+        onExportExcel={handleBankExport}
+        signatureLeft="Accountant / Bursar"
+        signatureRight="The Principal"
+      >
+        <table className="w-full text-xs border-collapse border border-black">
           <thead>
             <tr className="bg-[#eef3f1]">
-              <th className="border border-[#ccc] p-2 text-left">Staff</th>
-              <th className="border border-[#ccc] p-2 text-right">Base</th>
-              <th className="border border-[#ccc] p-2 text-center">Periods</th>
-              <th className="border border-[#ccc] p-2 text-right">Extra</th>
-              <th className="border border-[#ccc] p-2 text-right">Net Payable</th>
-              <th className="border border-[#ccc] p-2 text-center">Status</th>
+              <th className="border border-black p-2 text-left">Staff</th>
+              <th className="border border-black p-2 text-right">Base</th>
+              <th className="border border-black p-2 text-center">Periods</th>
+              <th className="border border-black p-2 text-right">Extra</th>
+              <th className="border border-black p-2 text-right">Net Payable</th>
+              <th className="border border-black p-2 text-center">Status</th>
             </tr>
           </thead>
           <tbody>
             {lines.map((line) => (
               <tr key={line.id}>
-                <td className="border border-[#ccc] p-1.5 font-semibold">{staff.find((s) => s.id === line.staffId)?.fullName}</td>
-                <td className="border border-[#ccc] p-1.5 text-right">{formatFcfa(line.baseSalary)}</td>
-                <td className="border border-[#ccc] p-1.5 text-center">{line.periodsTaught}P</td>
-                <td className="border border-[#ccc] p-1.5 text-right">{formatFcfa(line.extraPay)}</td>
-                <td className="border border-[#ccc] p-1.5 text-right font-bold">{formatFcfa(line.netPay)}</td>
-                <td className="border border-[#ccc] p-1.5 text-center">{line.status}</td>
+                <td className="border border-black p-1.5 font-semibold">{staff.find((s) => s.id === line.staffId)?.fullName}</td>
+                <td className="border border-black p-1.5 text-right">{formatFcfa(line.baseSalary)}</td>
+                <td className="border border-black p-1.5 text-center">{line.periodsTaught}P</td>
+                <td className="border border-black p-1.5 text-right">{formatFcfa(line.extraPay)}</td>
+                <td className="border border-black p-1.5 text-right font-bold">{formatFcfa(line.netPay)}</td>
+                <td className="border border-black p-1.5 text-center">{line.status}</td>
               </tr>
             ))}
           </tbody>

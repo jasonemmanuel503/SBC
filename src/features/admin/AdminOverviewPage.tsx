@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -22,15 +22,22 @@ import {
   LuUserX,
   LuWallet,
 } from 'react-icons/lu';
-import type { AbsenceEntry, PayrollLine, StaffMember, Student } from '@/types/domain';
+import type {
+  AbsenceEntry,
+  ClassRoom,
+  FeeInstallment,
+  LessonLog,
+  MarkSheet,
+  PayrollLine,
+  StaffMember,
+  Student,
+} from '@/types/domain';
 import { directoryService } from '@/services/schoolApi';
-import { attendanceService } from '@/services/academicApi';
+import { attendanceService, lessonService, marksService } from '@/services/academicApi';
 import { financeService } from '@/services/financeApi';
-import {
-  ABSENCES_BY_CLASS_DATA,
-  PASS_RATE_BY_CLASS_DATA,
-  REVENUE_BY_SECTION_DATA,
-} from '@/services/mock/seedAcademic';
+import { calcSheetStats } from '@/lib/marks';
+import { subscribeSchoolEvents } from '@/lib/realtimeBus';
+import { REVENUE_BY_SECTION_DATA } from '@/services/mock/seedAcademic';
 import { formatFcfa, periodsToHours } from '@/lib/format';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
@@ -39,25 +46,42 @@ import { Button, Card, KpiCard } from '@/components/ui/primitives';
 export function AdminOverviewPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { session } = useAppStore();
+  const { session, school } = useAppStore();
   const [students, setStudents] = useState<Student[]>([]);
+  const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [payroll, setPayroll] = useState<PayrollLine[]>([]);
   const [absences, setAbsences] = useState<AbsenceEntry[]>([]);
+  const [lessons, setLessons] = useState<LessonLog[]>([]);
+  const [sheets, setSheets] = useState<MarkSheet[]>([]);
+  const [installments, setInstallments] = useState<FeeInstallment[]>([]);
 
-  useEffect(() => {
+  const load = () => {
     void Promise.all([
       directoryService.listStudents(),
+      directoryService.listClasses(),
       directoryService.listStaff(),
       financeService.listPayroll('2026-12'),
       attendanceService.listAbsences(),
-    ]).then(([st, sf, py, ab]) => {
+      lessonService.listLessons(),
+      marksService.listSheets(),
+      financeService.listInstallments(),
+    ]).then(([st, cl, sf, py, ab, ls, ms, ins]) => {
       setStudents(st);
+      setClasses(cl);
       setStaff(sf);
       setPayroll(py);
       setAbsences(ab);
+      setLessons(ls);
+      setSheets(ms);
+      setInstallments(ins);
     });
-  }, []);
+  };
+
+  useEffect(() => {
+    load();
+    return subscribeSchoolEvents(school.id, () => load());
+  }, [school.id]);
 
   const role = session?.activeRole ?? 'principal';
   const isSponsor = role === 'sponsor' || role === 'treasury';
@@ -68,11 +92,81 @@ export function AdminOverviewPage() {
   const totalPayroll = payroll.reduce((sum, p) => sum + p.netPay, 0);
   const absentPeriods = absences.reduce((sum, a) => sum + a.periodsCount, 0);
 
+  // Live fee collection totals computed from installments ledger
+  const totalFeeDue = installments.reduce((sum, i) => sum + i.amount, 0);
+  const totalFeePaid = installments.reduce((sum, i) => sum + i.paidAmount, 0);
+  const paidPct = totalFeeDue > 0 ? Math.round((totalFeePaid / totalFeeDue) * 100) : 0;
+  const partialPct =
+    totalFeeDue > 0
+      ? Math.round(
+          (installments
+            .filter((i) => i.status === 'Partial')
+            .reduce((s, i) => s + Math.max(0, i.amount - i.paidAmount), 0) /
+            totalFeeDue) *
+            100
+        )
+      : 0;
+  const overduePct = Math.max(0, 100 - paidPct - partialPct);
+
   const collectionDonut = [
-    { name: 'Collected', value: 74, color: 'var(--p)' },
-    { name: 'Partial', value: 14, color: '#d97706' },
-    { name: 'Outstanding', value: 12, color: '#be123c' },
+    { name: 'Collected', value: paidPct, color: 'var(--p)' },
+    { name: 'Partial', value: partialPct, color: '#d97706' },
+    { name: 'Outstanding', value: overduePct, color: '#be123c' },
   ];
+
+  // Live pass rate by class computed from mark sheets
+  const passRateChart = useMemo(() => {
+    return classes
+      .map((cls) => {
+        const clsSheets = sheets.filter((s) => s.classId === cls.id);
+        const clsStudents = students.filter((st) => st.classId === cls.id);
+        if (clsSheets.length === 0 || clsStudents.length === 0) return null;
+        const avgRate =
+          clsSheets.reduce(
+            (sum, sh) => sum + calcSheetStats(sh, clsStudents, school.passMark, school.minExamMark).passRate,
+            0
+          ) / clsSheets.length;
+        return { className: cls.name.replace('Form ', 'F'), passRate: Math.round(avgRate) };
+      })
+      .filter((x): x is { className: string; passRate: number } => Boolean(x));
+  }, [classes, sheets, students, school.passMark, school.minExamMark]);
+
+  // Live absences by class computed from absences records
+  const absencesChart = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ab of absences) {
+      map.set(ab.classId, (map.get(ab.classId) ?? 0) + ab.periodsCount);
+    }
+    return classes
+      .map((cls) => ({
+        className: cls.name.replace('Form ', 'F'),
+        periods: map.get(cls.id) ?? 0,
+      }))
+      .filter((x) => x.periods > 0);
+  }, [absences, classes]);
+
+  // Live enrollment per class
+  const enrollmentChart = useMemo(() => {
+    return classes.map((cls) => ({
+      className: cls.name.replace('Form ', 'F'),
+      students: students.filter((s) => s.classId === cls.id).length,
+      capacity: cls.capacity,
+    }));
+  }, [classes, students]);
+
+  // Live teacher periods vs allocation
+  const periodsChart = useMemo(() => {
+    return staff
+      .filter((m) => m.roles.includes('teacher'))
+      .slice(0, 6)
+      .map((teacher) => ({
+        teacher: teacher.fullName.split(' ').slice(-1)[0],
+        taught: lessons
+          .filter((l) => l.teacherId === teacher.id)
+          .reduce((sum, l) => sum + l.periodCodes.length, 0),
+        target: teacher.monthlyContractPeriods || 24,
+      }));
+  }, [staff, lessons]);
 
   return (
     <AppShell title={t('nav.overview')}>
@@ -81,9 +175,9 @@ export function AdminOverviewPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <KpiCard
             icon={<LuGraduationCap size={18} />}
-            value={students.length + 195}
-            label="Total enrolled students"
-            sub="Secondary section active"
+            value={students.length}
+            label="Active enrolled students"
+            sub={`${classes.length} class(es) configured`}
             onClick={() => navigate('/app/students')}
           />
           {!isDm && (
@@ -99,9 +193,9 @@ export function AdminOverviewPage() {
             <KpiCard
               icon={<LuWallet size={18} />}
               iconTone="amber"
-              value={formatFcfa(45900000)}
-              label="Fees collected (Term 1–2)"
-              sub="74% of expected tuition"
+              value={formatFcfa(totalFeePaid)}
+              label="Fees collected"
+              sub={`${paidPct}% of ${formatFcfa(totalFeeDue)}`}
               onClick={() => navigate(isSponsor ? '/app/revenue' : '/app/fees')}
             />
           )}
@@ -121,7 +215,7 @@ export function AdminOverviewPage() {
               iconTone="rose"
               value={formatFcfa(totalPayroll)}
               label="December payroll"
-              sub={`${payroll.filter((p) => p.status === 'Awaiting approval').length} awaiting approval`}
+              sub={`${payroll.filter((p) => p.status === 'Draft' || p.status === 'Verified' || p.status === 'Awaiting approval').length} awaiting approval`}
               onClick={() => navigate('/app/payroll')}
             />
           )}
@@ -129,10 +223,10 @@ export function AdminOverviewPage() {
             <KpiCard
               icon={<LuFileText size={18} />}
               iconTone="amber"
-              value="1 / 2"
-              label="Report card batches ready"
-              sub="Form 4 Arts reviewed"
-              onClick={() => navigate('/app/report-cards')}
+              value={sheets.filter((s) => s.status === 'Sent to VP' || s.status === 'Sent to Principal').length}
+              label="Mark sheets in review"
+              sub={`${sheets.filter((s) => s.status === 'Locked').length} published`}
+              onClick={() => navigate('/app/mark-sheets')}
             />
           )}
         </div>
@@ -154,16 +248,16 @@ export function AdminOverviewPage() {
 
         {/* Charts Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {(!isDm && !isVp) && (
+          {!isDm && !isVp && (
             <Card className="lg:col-span-2 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-extrabold text-[var(--ink)]">Revenue by section (FCFA)</h2>
-                  <p className="text-xs text-[var(--mut)]">Secondary first · Primary & Nursery projected</p>
+                  <p className="text-xs text-[var(--mut)]">Monthly collections across sections</p>
                 </div>
                 <LuTrendingUp size={18} className="text-[var(--p)]" />
               </div>
-              <div className="h-[250px] w-full">
+              <div className="h-[250px] w-full" aria-label="Revenue by section bar chart">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={REVENUE_BY_SECTION_DATA}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e3ebe8" vertical={false} />
@@ -178,7 +272,7 @@ export function AdminOverviewPage() {
                       formatter={(val) => formatFcfa(Number(val))}
                       contentStyle={{ borderRadius: 12, borderColor: '#e3ebe8', fontSize: 12 }}
                     />
-                    <Bar dataKey="secondary" name="Secondary" stackId="a" fill="#065f46" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="secondary" name="Secondary" stackId="a" fill="#065f46" />
                     <Bar dataKey="primary" name="Primary" stackId="a" fill="#3b82f6" />
                     <Bar dataKey="nursery" name="Nursery" stackId="a" fill="#d97706" radius={[6, 6, 0, 0]} />
                   </BarChart>
@@ -187,13 +281,13 @@ export function AdminOverviewPage() {
             </Card>
           )}
 
-          {(!isDm && !isVp) && (
+          {!isDm && !isVp && (
             <Card className="flex flex-col gap-3">
               <div>
                 <h2 className="text-sm font-extrabold text-[var(--ink)]">Fee collection rate</h2>
-                <p className="text-xs text-[var(--mut)]">Current academic year</p>
+                <p className="text-xs text-[var(--mut)]">Computed from ledger installments</p>
               </div>
-              <div className="h-[200px] w-full">
+              <div className="h-[200px] w-full" aria-label="Fee collection rate donut chart">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -227,11 +321,11 @@ export function AdminOverviewPage() {
             <Card className="lg:col-span-2 flex flex-col gap-3">
               <div>
                 <h2 className="text-sm font-extrabold text-[var(--ink)]">Pass rate by class (%)</h2>
-                <p className="text-xs text-[var(--mut)]">Term 1 Evaluation averages ≥ 10/20</p>
+                <p className="text-xs text-[var(--mut)]">Computed from mark sheets (≥ {school.passMark}/20)</p>
               </div>
-              <div className="h-[220px] w-full">
+              <div className="h-[220px] w-full" aria-label="Pass rate by class chart">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={PASS_RATE_BY_CLASS_DATA}>
+                  <BarChart data={passRateChart}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e3ebe8" vertical={false} />
                     <XAxis dataKey="className" tick={{ fontSize: 11, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
@@ -246,16 +340,54 @@ export function AdminOverviewPage() {
           <Card className={isAccountant ? 'lg:col-span-3 flex flex-col gap-3' : 'flex flex-col gap-3'}>
             <div>
               <h2 className="text-sm font-extrabold text-[var(--ink)]">Absences by class (periods)</h2>
-              <p className="text-xs text-[var(--mut)]">December 2026</p>
+              <p className="text-xs text-[var(--mut)]">Live recorded totals</p>
             </div>
-            <div className="h-[220px] w-full">
+            <div className="h-[220px] w-full" aria-label="Absences by class chart">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={ABSENCES_BY_CLASS_DATA}>
+                <BarChart data={absencesChart}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e3ebe8" vertical={false} />
-                  <XAxis dataKey="class" tick={{ fontSize: 10, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
+                  <XAxis dataKey="className" tick={{ fontSize: 10, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fontSize: 11, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
                   <Tooltip />
                   <Bar dataKey="periods" fill="#be123c" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          <Card className="lg:col-span-2 flex flex-col gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-[var(--ink)]">Enrollment per class</h2>
+              <p className="text-xs text-[var(--mut)]">Students enrolled vs room capacity</p>
+            </div>
+            <div className="h-[220px] w-full" aria-label="Enrollment per class chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={enrollmentChart}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e3ebe8" vertical={false} />
+                  <XAxis dataKey="className" tick={{ fontSize: 10, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
+                  <Tooltip />
+                  <Bar dataKey="students" name="Enrolled" fill="#065f46" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="capacity" name="Capacity" fill="#d1fae5" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          <Card className="flex flex-col gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-[var(--ink)]">Teacher periods vs allocation</h2>
+              <p className="text-xs text-[var(--mut)]">Logged lessons against contract target</p>
+            </div>
+            <div className="h-[220px] w-full" aria-label="Teacher periods chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={periodsChart}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e3ebe8" vertical={false} />
+                  <XAxis dataKey="teacher" tick={{ fontSize: 10, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#5b6b66' }} axisLine={false} tickLine={false} />
+                  <Tooltip />
+                  <Bar dataKey="taught" name="Logged" fill="#1e3a8a" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="target" name="Target" fill="#e0e7ff" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
