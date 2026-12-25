@@ -68,10 +68,20 @@ export interface PrimaryNurseryRecord {
   updatedAt: string;
 }
 
+export interface DraftRecord {
+  id: string;
+  key: string;
+  data: unknown;
+  updatedAt: string;
+}
+
 class SavannahOfflineDB extends Dexie {
   syncQueue!: Table<SyncQueueItem, string>;
   conflicts!: Table<SyncConflict, string>;
   kvCache!: Table<KvCacheEntry, string>;
+  marksDrafts!: Table<DraftRecord, string>;
+  attendanceDrafts!: Table<DraftRecord, string>;
+  lessonDrafts!: Table<DraftRecord, string>;
   lessonPlans!: Table<StoredLessonPlan, string>;
   primaryNurseryRecords!: Table<PrimaryNurseryRecord, string>;
 
@@ -90,10 +100,22 @@ class SavannahOfflineDB extends Dexie {
       lessonPlans: 'id, section, createdAt',
       primaryNurseryRecords: 'id, section, className, term',
     });
+    this.version(3).stores({
+      syncQueue: 'id, entityType, entityId, createdAt, nextRetryAt',
+      conflicts: 'id, entityType, entityId, createdAt',
+      kvCache: 'key, updatedAt',
+      marksDrafts: 'id, key, updatedAt',
+      attendanceDrafts: 'id, key, updatedAt',
+      lessonDrafts: 'id, key, updatedAt',
+      lessonPlans: 'id, section, createdAt',
+      primaryNurseryRecords: 'id, section, className, term',
+    });
   }
 }
 
 export const offlineDb = new SavannahOfflineDB();
+
+const LAST_SYNCED_KEY = 'meta:last_synced_at';
 
 const MAX_BACKOFF_MS = 60_000;
 
@@ -231,6 +253,7 @@ export async function flushSyncQueue(
 
     if (accepted.length > 0) {
       await offlineDb.syncQueue.bulkDelete(accepted);
+      await saveCachedValue(LAST_SYNCED_KEY, new Date().toISOString());
     }
 
     const remaining = await offlineDb.syncQueue.count();
@@ -297,3 +320,70 @@ export async function loadCachedValue<T>(key: string): Promise<T | null> {
     return null;
   }
 }
+
+export async function getLastSyncedAt(): Promise<string | null> {
+  return loadCachedValue<string>(LAST_SYNCED_KEY);
+}
+
+export type DraftBucket = 'marks' | 'attendance' | 'lessons';
+
+function draftTable(bucket: DraftBucket): Table<DraftRecord, string> {
+  return bucket === 'marks'
+    ? offlineDb.marksDrafts
+    : bucket === 'attendance'
+    ? offlineDb.attendanceDrafts
+    : offlineDb.lessonDrafts;
+}
+
+export async function saveOfflineDraft(bucket: DraftBucket, key: string, data: unknown): Promise<void> {
+  try {
+    await draftTable(bucket).put({
+      id: `${bucket}:${key}`,
+      key,
+      data,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function loadOfflineDraft<T>(bucket: DraftBucket, key: string): Promise<T | null> {
+  try {
+    const row = await draftTable(bucket).get(`${bucket}:${key}`);
+    return (row?.data as T) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearOfflineDraft(bucket: DraftBucket, key: string): Promise<void> {
+  try {
+    await draftTable(bucket).delete(`${bucket}:${key}`);
+  } catch {
+    // ignore
+  }
+}
+
+export async function resolveSyncConflict(
+  conflictId: string,
+  resolution: 'keep_local' | 'accept_server'
+): Promise<void> {
+  try {
+    const conflict = await offlineDb.conflicts.get(conflictId);
+    if (!conflict) return;
+    if (resolution === 'keep_local') {
+      await queueSyncMutation(
+        conflict.entityType,
+        conflict.entityId,
+        'upsert',
+        conflict.localPayload,
+        new Date().toISOString()
+      );
+    }
+    await offlineDb.conflicts.delete(conflictId);
+  } catch {
+    // ignore
+  }
+}
+

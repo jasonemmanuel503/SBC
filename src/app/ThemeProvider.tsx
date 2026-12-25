@@ -12,6 +12,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--p2', preset.p2);
     root.style.setProperty('--tint', preset.tint);
     root.style.setProperty('--tint2', preset.tint2);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', preset.p);
+    }
   }, [palette]);
 
   return <>{children}</>;

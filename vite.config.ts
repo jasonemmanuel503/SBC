@@ -12,8 +12,8 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+        registerType: 'prompt',
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'offline.html', 'privacy-policy.html'],
         manifest: {
           id: '/',
           name: 'Savannah School Platform',
@@ -22,6 +22,7 @@ export default defineConfig(() => {
           theme_color: '#065f46',
           background_color: '#064e3b',
           display: 'standalone',
+          orientation: 'any',
           start_url: '/',
           scope: '/',
           icons: [
@@ -46,10 +47,29 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//, /^\/privacy-policy\.html$/],
           runtimeCaching: [
+            {
+              urlPattern: ({ url, request }) =>
+                request.method === 'GET' &&
+                (url.pathname.startsWith('/api/public/') ||
+                  (url.hostname.endsWith('.supabase.co') && url.pathname.startsWith('/rest/v1/'))),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'sbc-data-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24, // 24h offline read cache
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -72,6 +92,20 @@ export default defineConfig(() => {
                 expiration: {
                   maxEntries: 10,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: ({ request }) => request.destination === 'image',
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'sbc-images-cache',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -104,6 +138,22 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      chunkSizeWarningLimit: 650,
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+            if (id.includes('dexie')) return 'vendor-offline';
+            if (id.includes('@supabase')) return 'vendor-supabase';
+            if (id.includes('react-icons') || id.includes('lucide-react')) return 'vendor-icons';
+            if (id.includes('i18next')) return 'vendor-i18n';
+            return undefined;
+          },
+        },
+      },
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {

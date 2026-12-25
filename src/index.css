@@ -627,3 +627,12 @@
   size: A5 landscape;
   margin: 8mm;
 }
+
+/* Android / notched viewport safe-area support (Capacitor & standalone PWA) */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
