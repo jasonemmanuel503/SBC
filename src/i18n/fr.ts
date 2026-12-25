@@ -83,7 +83,7 @@ export const fr = {
   },
   sections: {
     title: 'Choisir une section',
-    subtitle: 'Sélectionnez la section que vous gérez. Le secondaire est actif en premier.',
+    subtitle: 'Le secondaire est actuellement actif pour votre établissement.',
     secondary: 'Secondaire',
     secondaryDesc: 'De la Form 1 à Upper Sixth · notes, bulletins et frais scolaires.',
     primary: 'Primaire',
@@ -154,6 +154,8 @@ export const fr = {
     history: 'Historique',
     revenue: 'Recettes',
     schools: 'Écoles',
+    announcements: 'Annonces',
+    aiLessonPrep: 'Prépa IA',
   },
   teacher: {
     pendingPayment: 'Paiement en attente',

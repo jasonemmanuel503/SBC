@@ -39,7 +39,6 @@ export function SponsorRevenuePage() {
 
   const monthly = REVENUE_BY_SECTION_DATA.map((d) => ({
     month: d.month,
-    total: d.secondary + d.primary + d.nursery,
     secondary: d.secondary,
   }));
 
@@ -84,8 +83,7 @@ export function SponsorRevenuePage() {
                   tickFormatter={(v) => `${(Number(v) / 1000000).toFixed(0)}M`}
                 />
                 <Tooltip formatter={(val) => formatFcfa(Number(val))} />
-                <Area type="monotone" dataKey="total" name="All sections" stroke="#065f46" fill="#d1fae5" strokeWidth={2.5} />
-                <Area type="monotone" dataKey="secondary" name="Secondary" stroke="#1e3a8a" fill="#e0e7ff" strokeWidth={2} />
+                <Area type="monotone" dataKey="secondary" name="Secondary" stroke="#065f46" fill="#d1fae5" strokeWidth={2.5} />
               </AreaChart>
             </ResponsiveContainer>
           </div>

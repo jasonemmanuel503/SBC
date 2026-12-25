@@ -31,7 +31,7 @@ export function LandingPage() {
       cta: t('landing.adminCta'),
       icon: <LuHouse size={20} />,
       iconBg: 'bg-[var(--blut)] text-[var(--blu)]',
-      onClick: () => navigate('/sections'),
+      onClick: () => navigate('/login?entry=admin&section=secondary'),
     },
     {
       title: t('landing.parentsTitle'),

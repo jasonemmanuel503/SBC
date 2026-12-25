@@ -83,7 +83,7 @@ export const en = {
   },
   sections: {
     title: 'Choose a section',
-    subtitle: 'Select the section you manage. Secondary is active first.',
+    subtitle: 'Secondary education is currently active for your school.',
     secondary: 'Secondary',
     secondaryDesc: 'Forms 1 to Upper Sixth · bilingual curriculum, marks, report cards & fees.',
     primary: 'Primary',
@@ -154,6 +154,8 @@ export const en = {
     history: 'History',
     revenue: 'Revenue',
     schools: 'Schools',
+    announcements: 'Announcements',
+    aiLessonPrep: 'AI Lesson Prep',
   },
   teacher: {
     pendingPayment: 'Pending payment',

@@ -41,6 +41,12 @@ import {
   verifyWebhookSignature,
   type ReminderTemplateKey,
 } from './server/integrations.ts';
+import {
+  calculateSmsSegments,
+  getSmsStatus,
+  sendBulkSms,
+  type SmsProviderKey,
+} from './server/sms.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -629,6 +635,136 @@ app.get('/api/payments/status/:reference', requireAuth, (req, res) => {
   }
   res.json(item);
 });
+
+// ---- School Announcements & Offline Cameroon SMS Broadcast Routes ----
+interface ServerAnnouncement {
+  id: string;
+  schoolId: string;
+  title: string;
+  body: string;
+  audience: 'all' | 'staff' | 'parents' | 'class';
+  classId?: string;
+  language: 'en' | 'fr' | 'bilingual';
+  channels: Array<'in_app' | 'sms'>;
+  smsProvider: SmsProviderKey | null;
+  smsStatus: 'sent' | 'partial' | 'queued_offline' | 'in_app_only' | 'failed';
+  smsSegments: number;
+  recipientCount: number;
+  authorId: string;
+  authorName: string;
+  createdAt: string;
+}
+
+const announcementsLedger: ServerAnnouncement[] = [];
+
+app.get('/api/announcements/sms-status', requireAuth, (_req, res) => {
+  res.json(getSmsStatus());
+});
+
+app.get('/api/announcements', requireAuth, (req: AuthedRequest, res) => {
+  if (!req.auth) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  const role = req.auth.activeRole;
+  const isAdmin =
+    role === 'principal' ||
+    role === 'vp' ||
+    role === 'dm' ||
+    role === 'adm' ||
+    role === 'secretary';
+  const items = announcementsLedger.filter((a) => {
+    if (a.schoolId !== req.auth!.schoolId) return false;
+    if (isAdmin) return true;
+    if (role === 'teacher') return a.audience === 'all' || a.audience === 'staff' || a.audience === 'class';
+    if (role === 'parent') return a.audience === 'all' || a.audience === 'parents' || a.audience === 'class';
+    return a.audience === 'all';
+  });
+  res.json({ items });
+});
+
+const announcementBroadcastSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  body: z.string().trim().min(2).max(1600),
+  audience: z.enum(['all', 'staff', 'parents', 'class']),
+  classId: z.string().max(64).optional(),
+  language: z.enum(['en', 'fr', 'bilingual']),
+  channels: z.array(z.enum(['in_app', 'sms'])).min(1),
+  provider: z.enum(['nexah', 'mboasms', 'africas_talking']).optional(),
+  recipients: z.array(z.string().min(6).max(32)).max(2000).optional(),
+});
+
+app.post(
+  '/api/announcements/broadcast',
+  requireAuth,
+  requireRole(['principal', 'vp', 'dm', 'adm', 'secretary']),
+  async (req: AuthedRequest, res) => {
+    const parsed = announcementBroadcastSchema.safeParse(req.body);
+    if (!parsed.success || !req.auth) {
+      res.status(400).json({ error: 'Complete the announcement title, message, and audience.' });
+      return;
+    }
+
+    const { title, body, audience, classId, language, channels, provider, recipients } = parsed.data;
+    const smsText = `${title}: ${body}`;
+    const seg = calculateSmsSegments(smsText);
+    const wantsSms = channels.includes('sms');
+
+    let smsStatus: ServerAnnouncement['smsStatus'] = 'in_app_only';
+    let smsProvider: SmsProviderKey | null = null;
+    let smsMessage = 'Announcement published in-app.';
+    let deliveredCount = 0;
+    let failedCount = 0;
+
+    if (wantsSms) {
+      const smsRes = await sendBulkSms({
+        recipients: recipients ?? [],
+        message: smsText,
+        provider,
+      });
+      smsStatus = smsRes.status;
+      smsProvider = smsRes.provider;
+      smsMessage = smsRes.message;
+      deliveredCount = smsRes.deliveredCount;
+      failedCount = smsRes.failedCount;
+    }
+
+    const entry: ServerAnnouncement = {
+      id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      schoolId: req.auth.schoolId,
+      title,
+      body,
+      audience,
+      classId: audience === 'class' ? classId : undefined,
+      language,
+      channels,
+      smsProvider,
+      smsStatus,
+      smsSegments: seg.segments,
+      recipientCount: (recipients ?? []).length,
+      authorId: req.auth.sub,
+      authorName: req.auth.fullName,
+      createdAt: new Date().toISOString(),
+    };
+    announcementsLedger.unshift(entry);
+    if (announcementsLedger.length > 500) announcementsLedger.length = 500;
+
+    logAuthEvent(req.auth.sub, 'announcement.broadcast', `${audience}:${smsStatus}`);
+
+    res.status(smsStatus === 'sent' || smsStatus === 'in_app_only' ? 200 : 202).json({
+      announcement: entry,
+      sms: {
+        encoding: seg.encoding,
+        segments: seg.segments,
+        status: smsStatus,
+        provider: smsProvider,
+        deliveredCount,
+        failedCount,
+        message: smsMessage,
+      },
+    });
+  }
+);
 
 // ---- Offline Sync Batch Receiver (last-write-wins with conflict return) ----
 const syncLatestState = new Map<

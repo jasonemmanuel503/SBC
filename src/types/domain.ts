@@ -625,3 +625,28 @@ export interface AppSession {
   initials: string;
   schoolId: string;
 }
+
+export type SmsProviderId = 'nexah' | 'mboasms' | 'africas_talking';
+
+export type AnnouncementAudience = 'all' | 'staff' | 'parents' | 'class';
+
+export type AnnouncementChannel = 'in_app' | 'sms';
+
+export interface AnnouncementRecord {
+  id: string;
+  schoolId: string;
+  title: string;
+  body: string;
+  audience: AnnouncementAudience;
+  classId?: string;
+  language: 'en' | 'fr' | 'bilingual';
+  channels: AnnouncementChannel[];
+  smsProvider?: SmsProviderId | null;
+  smsStatus: 'sent' | 'partial' | 'queued_offline' | 'in_app_only' | 'failed';
+  smsSegments: number;
+  smsEncoding?: 'GSM-7' | 'UCS-2';
+  recipientCount: number;
+  authorName: string;
+  createdAt: string;
+}
+

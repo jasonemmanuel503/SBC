@@ -37,19 +37,12 @@ export function SectionPickerPage() {
           <p className="text-sm text-[var(--mut)] mt-1">{t('sections.subtitle')}</p>
         </div>
 
-        {/* Strict order: Secondary, Primary, Nursery */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {SECTION_ORDER.map((sec) => (
+        <div className="grid grid-cols-1 max-w-md gap-4">
+          {SECTION_ORDER.filter((sec) => sec.key === 'secondary').map((sec) => (
             <Card
               key={sec.key}
-              onClick={() => {
-                if (sec.key === 'secondary') {
-                  navigate('/login?entry=admin&section=secondary');
-                } else {
-                  navigate(`/sections/${sec.key}`);
-                }
-              }}
-              className={`flex flex-col justify-between gap-6 ${!sec.ready ? 'opacity-75' : ''}`}
+              onClick={() => navigate('/login?entry=admin&section=secondary')}
+              className="flex flex-col justify-between gap-6"
             >
               <div>
                 <div className="flex items-center justify-between mb-4">

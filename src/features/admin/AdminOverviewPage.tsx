@@ -252,12 +252,12 @@ export function AdminOverviewPage() {
             <Card className="lg:col-span-2 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-sm font-extrabold text-[var(--ink)]">Revenue by section (FCFA)</h2>
-                  <p className="text-xs text-[var(--mut)]">Monthly collections across sections</p>
+                  <h2 className="text-sm font-extrabold text-[var(--ink)]">Monthly revenue — Secondary (FCFA)</h2>
+                  <p className="text-xs text-[var(--mut)]">Collections for the active secondary section</p>
                 </div>
                 <LuTrendingUp size={18} className="text-[var(--p)]" />
               </div>
-              <div className="h-[250px] w-full" aria-label="Revenue by section bar chart">
+              <div className="h-[250px] w-full" aria-label="Secondary revenue bar chart">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={REVENUE_BY_SECTION_DATA}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e3ebe8" vertical={false} />
@@ -272,9 +272,7 @@ export function AdminOverviewPage() {
                       formatter={(val) => formatFcfa(Number(val))}
                       contentStyle={{ borderRadius: 12, borderColor: '#e3ebe8', fontSize: 12 }}
                     />
-                    <Bar dataKey="secondary" name="Secondary" stackId="a" fill="#065f46" />
-                    <Bar dataKey="primary" name="Primary" stackId="a" fill="#3b82f6" />
-                    <Bar dataKey="nursery" name="Nursery" stackId="a" fill="#d97706" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="secondary" name="Secondary" fill="#065f46" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

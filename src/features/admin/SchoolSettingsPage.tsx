@@ -257,31 +257,8 @@ export function SchoolSettingsPage() {
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[var(--line)] grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            <Field label="Primary header — EN School Name">
-              <TextInput
-                value={policy.primaryHeader.enSchoolName}
-                onChange={(e) => updatePolicy({ primaryHeader: { ...policy.primaryHeader, enSchoolName: e.target.value } })}
-              />
-            </Field>
-            <Field label="Primary header — FR School Name">
-              <TextInput
-                value={policy.primaryHeader.frSchoolName}
-                onChange={(e) => updatePolicy({ primaryHeader: { ...policy.primaryHeader, frSchoolName: e.target.value } })}
-              />
-            </Field>
-            <Field label="Nursery header — EN School Name">
-              <TextInput
-                value={policy.nurseryHeader.enSchoolName}
-                onChange={(e) => updatePolicy({ nurseryHeader: { ...policy.nurseryHeader, enSchoolName: e.target.value } })}
-              />
-            </Field>
-            <Field label="Nursery header — FR School Name">
-              <TextInput
-                value={policy.nurseryHeader.frSchoolName}
-                onChange={(e) => updatePolicy({ nurseryHeader: { ...policy.nurseryHeader, frSchoolName: e.target.value } })}
-              />
-            </Field>
+          <div className="pt-2 border-t border-[var(--line)] text-xs text-[var(--mut)]">
+            Secondary section header fields are active above. Primary and Nursery settings are paused until real section data is added.
           </div>
 
           <div className="flex justify-end pt-2">

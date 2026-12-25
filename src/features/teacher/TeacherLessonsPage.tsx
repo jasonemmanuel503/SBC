@@ -14,14 +14,17 @@ import { Badge, Button, Card, FilterChip } from '@/components/ui/primitives';
 import { ConfirmOverlay, OptionPicker, Overlay } from '@/components/ui/Overlay';
 import { BulletTextarea, Field, SectionNotes, TextInput } from '@/components/ui/forms';
 
-export function TeacherLessonsPage() {
+export function TeacherLessonsPage({ initialTab = 'log' }: { initialTab?: 'log' | 'ai' }) {
   const { t } = useTranslation();
   const { session, showToast } = useAppStore();
   const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [lessons, setLessons] = useState<LessonLog[]>([]);
 
-  const [tab, setTab] = useState<'log' | 'ai'>('log');
+  const [tab, setTab] = useState<'log' | 'ai'>(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [classId, setClassId] = useState('cls-f4s');
   const [subjectId, setSubjectId] = useState('sub-csc');
   const [date, setDate] = useState(getDoualaDateIso());
@@ -126,7 +129,7 @@ export function TeacherLessonsPage() {
   }, [lessons, classes, subjects, currentMonth]);
 
   return (
-    <AppShell title={t('nav.lessons')}>
+    <AppShell title={tab === 'ai' ? t('nav.aiLessonPrep') : t('nav.lessons')}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">

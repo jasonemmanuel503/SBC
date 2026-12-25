@@ -101,6 +101,9 @@ const ParentPortalPage = lazy(() =>
 const PlatformSchoolsPage = lazy(() =>
   import('@/features/platform/PlatformSchoolsPage').then((m) => ({ default: m.PlatformSchoolsPage }))
 );
+const AnnouncementsPage = lazy(() =>
+  import('@/features/announcements/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage }))
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -179,6 +182,7 @@ export default function App() {
               <Route path="/app/teacher/marks" element={<RequireAuth><TeacherMarksPage /></RequireAuth>} />
               <Route path="/app/teacher/attendance" element={<RequireAuth><TeacherAttendancePage /></RequireAuth>} />
               <Route path="/app/teacher/lessons" element={<RequireAuth><TeacherLessonsPage /></RequireAuth>} />
+              <Route path="/app/teacher/ai-prep" element={<RequireAuth><TeacherLessonsPage initialTab="ai" /></RequireAuth>} />
               <Route path="/app/teacher/statistics" element={<RequireAuth><TeacherStatsPage /></RequireAuth>} />
               <Route path="/app/teacher/pay" element={<RequireAuth><TeacherPayPage /></RequireAuth>} />
 
@@ -204,6 +208,9 @@ export default function App() {
               <Route path="/app/parent/fees" element={<RequireAuth><ParentPortalPage /></RequireAuth>} />
               <Route path="/app/parent/children" element={<RequireAuth><ParentPortalPage /></RequireAuth>} />
               <Route path="/app/parent/history" element={<RequireAuth><ParentPortalPage /></RequireAuth>} />
+
+              {/* Shared Announcements Broadcasts */}
+              <Route path="/app/announcements" element={<RequireAuth><AnnouncementsPage /></RequireAuth>} />
 
               {/* Platform Owner */}
               <Route path="/platform" element={<RequireAuth><PlatformSchoolsPage /></RequireAuth>} />

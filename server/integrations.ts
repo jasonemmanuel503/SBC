@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getSmsStatus } from './sms.ts';
 
 export interface IntegrationStatus {
   supabase: boolean;
@@ -7,6 +8,7 @@ export interface IntegrationStatus {
   orangeMoney: boolean;
   afgBank: boolean;
   whatsapp: boolean;
+  smsGateway: boolean;
   gemini: boolean;
 }
 
@@ -29,6 +31,7 @@ export function getIntegrationStatus(): IntegrationStatus {
     whatsapp: Boolean(
       process.env.WHATSAPP_CLOUD_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID
     ),
+    smsGateway: getSmsStatus().configured,
     gemini: Boolean(process.env.GEMINI_API_KEY),
   };
 }

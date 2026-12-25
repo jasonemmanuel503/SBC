@@ -17,6 +17,7 @@ import {
   LuHistory,
   LuHouse,
   LuLogOut,
+  LuMegaphone,
   LuMenu,
   LuPalette,
   LuPanelLeftClose,
@@ -24,6 +25,7 @@ import {
   LuPrinter,
   LuSettings,
   LuShieldCheck,
+  LuSparkles,
   LuTrendingUp,
   LuUsers,
   LuUserX,
@@ -68,6 +70,8 @@ function NavIcon({ name, size = 18 }: { name: NavItemConfig['icon']; size?: numb
     case 'history': return <LuHistory size={size} />;
     case 'revenue': return <LuTrendingUp size={size} />;
     case 'schools': return <LuBuilding2 size={size} />;
+    case 'announcements': return <LuMegaphone size={size} />;
+    case 'aiPrep': return <LuSparkles size={size} />;
   }
 }
 
@@ -103,8 +107,14 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
         ? ['vp', 'admin']
         : session.activeRole === 'dm'
         ? ['dm', 'admin']
+        : session.activeRole === 'adm' || session.activeRole === 'secretary'
+        ? ['admin']
         : session.activeRole === 'principal'
         ? ['principal', 'admin']
+        : session.activeRole === 'teacher'
+        ? ['teacher']
+        : session.activeRole === 'parent'
+        ? ['parent']
         : [];
     if (roleFilter.length === 0) {
       setLiveEvents([]);

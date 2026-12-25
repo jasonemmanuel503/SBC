@@ -81,7 +81,9 @@ export interface NavItemConfig {
     | 'children'
     | 'history'
     | 'revenue'
-    | 'schools';
+    | 'schools'
+    | 'announcements'
+    | 'aiPrep';
   bottomTab?: boolean;
 }
 
@@ -91,11 +93,14 @@ export const ROLE_MENUS: Record<RoleKey, NavItemConfig[]> = {
     { path: '/app/teacher/marks', labelKey: 'nav.marks', icon: 'marks', bottomTab: true },
     { path: '/app/teacher/attendance', labelKey: 'nav.attendance', icon: 'attendance', bottomTab: true },
     { path: '/app/teacher/lessons', labelKey: 'nav.lessons', icon: 'lessons', bottomTab: true },
+    { path: '/app/teacher/ai-prep', labelKey: 'nav.aiLessonPrep', icon: 'aiPrep' },
+    { path: '/app/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { path: '/app/teacher/statistics', labelKey: 'nav.statistics', icon: 'stats' },
     { path: '/app/teacher/pay', labelKey: 'nav.myPay', icon: 'wallet' },
   ],
   principal: [
     { path: '/app/overview', labelKey: 'nav.overview', icon: 'home', bottomTab: true },
+    { path: '/app/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { path: '/app/staff', labelKey: 'nav.staff', icon: 'users', bottomTab: true },
     { path: '/app/students', labelKey: 'nav.students', icon: 'students', bottomTab: true },
     { path: '/app/pay-rates', labelKey: 'nav.payRates', icon: 'rates' },
@@ -111,6 +116,7 @@ export const ROLE_MENUS: Record<RoleKey, NavItemConfig[]> = {
   ],
   vp: [
     { path: '/app/overview', labelKey: 'nav.overview', icon: 'home', bottomTab: true },
+    { path: '/app/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { path: '/app/students', labelKey: 'nav.students', icon: 'students', bottomTab: true },
     { path: '/app/teacher-periods', labelKey: 'nav.teacherPeriods', icon: 'periods' },
     { path: '/app/mark-sheets', labelKey: 'nav.marksStats', icon: 'sheets', bottomTab: true },
@@ -120,6 +126,7 @@ export const ROLE_MENUS: Record<RoleKey, NavItemConfig[]> = {
   ],
   dm: [
     { path: '/app/overview', labelKey: 'nav.overview', icon: 'home', bottomTab: true },
+    { path: '/app/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { path: '/app/teacher-periods', labelKey: 'nav.teacherPeriods', icon: 'periods', bottomTab: true },
     { path: '/app/absences', labelKey: 'nav.absences', icon: 'absences', bottomTab: true },
     { path: '/app/report-cards', labelKey: 'nav.reportCards', icon: 'reportCards' },
@@ -128,6 +135,7 @@ export const ROLE_MENUS: Record<RoleKey, NavItemConfig[]> = {
   ],
   adm: [
     { path: '/app/overview', labelKey: 'nav.overview', icon: 'home', bottomTab: true },
+    { path: '/app/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { path: '/app/teacher-periods', labelKey: 'nav.teacherPeriods', icon: 'periods', bottomTab: true },
     { path: '/app/absences', labelKey: 'nav.absences', icon: 'absences', bottomTab: true },
     { path: '/app/discipline', labelKey: 'nav.discipline', icon: 'discipline', bottomTab: true },
@@ -135,6 +143,7 @@ export const ROLE_MENUS: Record<RoleKey, NavItemConfig[]> = {
   ],
   secretary: [
     { path: '/app/overview', labelKey: 'nav.overview', icon: 'home', bottomTab: true },
+    { path: '/app/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { path: '/app/students', labelKey: 'nav.students', icon: 'students', bottomTab: true },
     { path: '/app/staff', labelKey: 'nav.staffFiles', icon: 'users', bottomTab: true },
     { path: '/app/reports', labelKey: 'nav.reports', icon: 'reports', bottomTab: true },
@@ -160,6 +169,7 @@ export const ROLE_MENUS: Record<RoleKey, NavItemConfig[]> = {
     { path: '/app/parent/fees', labelKey: 'nav.fees', icon: 'wallet', bottomTab: true },
     { path: '/app/parent/children', labelKey: 'nav.children', icon: 'children', bottomTab: true },
     { path: '/app/parent/history', labelKey: 'nav.history', icon: 'history', bottomTab: true },
+    { path: '/app/announcements', labelKey: 'nav.announcements', icon: 'announcements', bottomTab: true },
   ],
   platform: [
     { path: '/platform', labelKey: 'nav.schools', icon: 'schools', bottomTab: true },
