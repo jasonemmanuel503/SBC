@@ -25,16 +25,21 @@ import {
 import { generateLessonPrep } from './server/ai.ts';
 import {
   buildExcelWorkbookBuffer,
+  buildPaymentReceiptPdfBuffer,
   buildReportCardPdfBuffer,
   type ExcelExportPayload,
+  type PdfPaymentReceiptPayload,
   type PdfTermReportPayload,
 } from './server/exports.ts';
 import {
   getIntegrationStatus,
+  getPaymentProvider,
   initiatePaymentProvider,
   markWebhookProcessed,
   sendWhatsAppCode,
+  sendWhatsAppTemplate,
   verifyWebhookSignature,
+  type ReminderTemplateKey,
 } from './server/integrations.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -58,7 +63,18 @@ interface SyncLedgerItem {
 const syncLedger: SyncLedgerItem[] = [];
 const paymentIntents = new Map<
   string,
-  { reference: string; provider: string; amount: number; status: string; studentId: string; updatedAt: string }
+  {
+    reference: string;
+    provider: string;
+    amount: number;
+    status: 'pending' | 'confirmed' | 'failed';
+    studentId: string;
+    parentId?: string;
+    phone?: string;
+    configured: boolean;
+    updatedAt: string;
+    reconciledBy?: string;
+  }
 >();
 
 const app = express();
@@ -72,8 +88,22 @@ app.post(
   (req: Request, res: Response) => {
     const provider = String(req.params.provider || '').toLowerCase();
     const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+    const sig =
+      (req.headers['x-webhook-signature'] as string | undefined) ||
+      (req.headers['x-signature'] as string | undefined);
+
+    const adapter =
+      provider === 'futura_pay' ||
+      provider === 'mtn_momo' ||
+      provider === 'orange_money' ||
+      provider === 'afg_bank'
+        ? getPaymentProvider(provider)
+        : null;
+
     const secret =
-      provider === 'mtn_momo'
+      provider === 'futura_pay'
+        ? process.env.FUTURA_PAY_WEBHOOK_SECRET
+        : provider === 'mtn_momo'
         ? process.env.MOMO_WEBHOOK_SECRET
         : provider === 'orange_money'
         ? process.env.ORANGE_MONEY_WEBHOOK_SECRET
@@ -81,11 +111,11 @@ app.post(
         ? process.env.AFG_BANK_WEBHOOK_SECRET
         : undefined;
 
-    const sig =
-      (req.headers['x-webhook-signature'] as string | undefined) ||
-      (req.headers['x-signature'] as string | undefined);
+    const verified = adapter
+      ? adapter.verifyWebhook(rawBody, sig)
+      : verifyWebhookSignature(rawBody, sig, secret);
 
-    if (!verifyWebhookSignature(rawBody, sig, secret)) {
+    if (!verified) {
       res.status(401).json({ error: 'Invalid or unconfigured webhook signature' });
       return;
     }
@@ -100,7 +130,12 @@ app.post(
       if (parsed.reference) {
         const existing = paymentIntents.get(parsed.reference);
         if (existing) {
-          existing.status = parsed.status === 'SUCCESSFUL' || parsed.status === 'paid' ? 'confirmed' : 'failed';
+          existing.status =
+            parsed.status === 'SUCCESSFUL' ||
+            parsed.status === 'succeeded' ||
+            parsed.status === 'paid'
+              ? 'confirmed'
+              : 'failed';
           existing.updatedAt = new Date().toISOString();
         }
       }
@@ -421,12 +456,38 @@ app.post(
   }
 );
 
-// ---- Payment Provider Initiation & Status ----
+app.post(
+  '/api/exports/receipt-pdf',
+  requireAuth,
+  requireRole(['parent', 'accountant', 'secretary', 'principal', 'treasury']),
+  async (req, res) => {
+    try {
+      const body = req.body as PdfPaymentReceiptPayload;
+      if (!body || !body.receiptNo || !body.studentName || !body.school || typeof body.amount !== 'number') {
+        res.status(400).json({ error: 'Invalid receipt PDF payload.' });
+        return;
+      }
+      const pdfBuffer = await buildPaymentReceiptPdfBuffer(body);
+      const safeRef = body.receiptNo.replace(/[^a-zA-Z0-9-_]/g, '');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="receipt-${safeRef || 'fee'}.pdf"`
+      );
+      res.send(pdfBuffer);
+    } catch {
+      res.status(500).json({ error: 'Unable to generate PDF receipt.' });
+    }
+  }
+);
+
+// ---- Payment Provider Initiation, Reconciliation & Status ----
 const paymentInitSchema = z.object({
-  provider: z.enum(['mtn_momo', 'orange_money', 'afg_bank']),
+  provider: z.enum(['futura_pay', 'mtn_momo', 'orange_money', 'afg_bank']),
   amount: z.number().finite().min(1000).max(5_000_000),
   phone: z.string().min(6).max(32),
   studentId: z.string().min(1).max(64),
+  parentId: z.string().max(64).optional(),
   installmentId: z.string().max(64).optional(),
 });
 
@@ -434,14 +495,16 @@ app.post(
   '/api/payments/initiate',
   requireAuth,
   requireRole(['parent', 'accountant', 'principal']),
-  async (req, res) => {
+  async (req: AuthedRequest, res) => {
     const parsed = paymentInitSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Enter a valid payment amount (min 1,000 FCFA) and phone number.' });
       return;
     }
     const prefix =
-      parsed.data.provider === 'orange_money'
+      parsed.data.provider === 'futura_pay'
+        ? 'FP'
+        : parsed.data.provider === 'orange_money'
         ? 'OM'
         : parsed.data.provider === 'afg_bank'
         ? 'AFG'
@@ -452,19 +515,108 @@ app.post(
         ...parsed.data,
         reference,
       });
-      if (result.configured && result.status === 'pending') {
+      // Always track pending intent server-side (never marked paid by client).
+      if (result.status === 'pending' || !result.configured) {
         paymentIntents.set(reference, {
           reference,
           provider: parsed.data.provider,
           amount: parsed.data.amount,
           status: 'pending',
           studentId: parsed.data.studentId,
+          parentId: parsed.data.parentId || req.auth?.sub,
+          phone: parsed.data.phone,
+          configured: result.configured,
           updatedAt: new Date().toISOString(),
         });
       }
       res.status(result.configured ? 200 : 202).json(result);
     } catch {
       res.status(502).json({ error: 'Payment provider request failed. Please try again.' });
+    }
+  }
+);
+
+app.get(
+  '/api/payments/pending',
+  requireAuth,
+  requireRole(['accountant', 'principal', 'treasury']),
+  (_req, res) => {
+    const items = [...paymentIntents.values()].filter((i) => i.status === 'pending');
+    res.json({ items });
+  }
+);
+
+const reconcileSchema = z.object({
+  reference: z.string().min(3).max(80),
+  status: z.enum(['confirmed', 'failed']),
+});
+
+app.post(
+  '/api/payments/reconcile',
+  requireAuth,
+  requireRole(['accountant', 'principal', 'treasury']),
+  (req: AuthedRequest, res) => {
+    const parsed = reconcileSchema.safeParse(req.body);
+    if (!parsed.success || !req.auth) {
+      res.status(400).json({ error: 'Provide a valid payment reference and target status.' });
+      return;
+    }
+    const item = paymentIntents.get(parsed.data.reference);
+    if (item) {
+      if (item.status !== 'pending') {
+        res.status(409).json({ error: `Payment is already ${item.status}.` });
+        return;
+      }
+      item.status = parsed.data.status;
+      item.updatedAt = new Date().toISOString();
+      item.reconciledBy = req.auth.fullName;
+    }
+    logAuthEvent(req.auth.sub, `payment.reconcile.${parsed.data.status}`, parsed.data.reference);
+    res.json({
+      ok: true,
+      reference: parsed.data.reference,
+      status: parsed.data.status,
+      reconciledBy: req.auth.fullName,
+    });
+  }
+);
+
+// ---- WhatsApp Reminder Preview / Dispatch Route ----
+const reminderSchema = z.object({
+  template: z.enum([
+    'installment_due_soon',
+    'overdue',
+    'payment_received',
+    'absence_alert',
+    'results_published',
+  ]),
+  phone: z.string().min(6).max(32),
+  language: z.enum(['en', 'fr']),
+  optOut: z.boolean().optional(),
+  vars: z.record(z.string(), z.string()).optional(),
+});
+
+app.post(
+  '/api/reminders/send',
+  requireAuth,
+  requireRole(['accountant', 'principal', 'vp', 'dm']),
+  async (req, res) => {
+    const parsed = reminderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid reminder request.' });
+      return;
+    }
+    try {
+      const result = await sendWhatsAppTemplate({
+        template: parsed.data.template as ReminderTemplateKey,
+        phone: parsed.data.phone,
+        language: parsed.data.language,
+        optOut: parsed.data.optOut,
+        vars: parsed.data.vars ?? {},
+      });
+      res.status(result.configured ? 200 : 202).json(result);
+    } catch {
+      res.status(502).json({ error: 'Failed to dispatch WhatsApp reminder.' });
     }
   }
 );

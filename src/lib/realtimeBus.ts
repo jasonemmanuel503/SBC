@@ -8,7 +8,9 @@ export type RealtimeEventKind =
   | 'attendance_absences'
   | 'lesson_submission'
   | 'lesson_verified'
-  | 'payroll_updated';
+  | 'payroll_updated'
+  | 'payment_received'
+  | 'reminder_sent';
 
 export interface SchoolRealtimeEvent {
   id: string;
@@ -89,6 +91,24 @@ export function subscribeSchoolEvents(schoolId: string, listener: Listener): () 
         }
       })
       .on('broadcast', { event: 'lesson_submission' }, ({ payload }) => {
+        if (payload) {
+          const ev = payload as SchoolRealtimeEvent;
+          if (!recentEvents.some((x) => x.id === ev.id)) {
+            recentEvents.unshift(ev);
+            listeners.forEach((fn) => fn(ev));
+          }
+        }
+      })
+      .on('broadcast', { event: 'payment_received' }, ({ payload }) => {
+        if (payload) {
+          const ev = payload as SchoolRealtimeEvent;
+          if (!recentEvents.some((x) => x.id === ev.id)) {
+            recentEvents.unshift(ev);
+            listeners.forEach((fn) => fn(ev));
+          }
+        }
+      })
+      .on('broadcast', { event: 'results_published' }, ({ payload }) => {
         if (payload) {
           const ev = payload as SchoolRealtimeEvent;
           if (!recentEvents.some((x) => x.id === ev.id)) {

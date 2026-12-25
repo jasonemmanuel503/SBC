@@ -417,11 +417,19 @@ export interface PaymentRecord {
   studentId: string;
   parentId: string;
   amount: number;
-  method: 'MTN MoMo' | 'Orange Money' | 'Cash' | 'Bank Transfer';
+  method: 'Futura Pay' | 'MTN MoMo' | 'Orange Money' | 'Cash' | 'Bank Transfer';
   reference: string;
+  proofRef?: string;
   date: string;
-  status: 'Confirmed' | 'Pending';
+  status: 'Confirmed' | 'Pending' | 'Failed';
   recordedBy?: string;
+}
+
+export interface ParentPreferences {
+  parentId: string;
+  language: LanguageCode;
+  whatsappOptOut: boolean;
+  updatedAt: string;
 }
 
 export type ReportTemplateId = 'classic' | 'modern-emerald' | 'print-saver' | 'departments' | 'elegant-serif';

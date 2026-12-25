@@ -381,3 +381,112 @@ export async function buildExcelWorkbookBuffer(payload: ExcelExportPayload): Pro
   const buffer = await wb.xlsx.writeBuffer();
   return Buffer.from(buffer);
 }
+
+export interface PdfPaymentReceiptPayload {
+  school: PdfSchoolHeader;
+  receiptNo: string;
+  date: string;
+  studentName: string;
+  studentMatricule: string;
+  className: string;
+  parentName?: string;
+  method: string;
+  reference: string;
+  amount: number;
+  balanceAfter: number;
+  recordedBy?: string;
+  status: string;
+}
+
+export function buildPaymentReceiptPdfBuffer(payload: PdfPaymentReceiptPayload): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A5', layout: 'landscape', margin: 28 });
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const h = payload.school;
+    const pageW = doc.page.width - 56;
+    const leftX = 28;
+    const colW = 195;
+    const rightX = leftX + pageW - colW;
+
+    const fmtXaf = (n: number) => `${Math.round(n).toLocaleString('en-US')} FCFA`;
+
+    // Official Bilingual Header
+    doc.fontSize(6).font('Helvetica-Bold').fillColor('#111827');
+    let y = 26;
+    [h.enCountry, h.enRegion, h.enSchoolName, `P.O. BOX: ${h.enPoBox}`].forEach((line) => {
+      doc.text(line, leftX, y, { width: colW, align: 'center' });
+      y += 8;
+    });
+
+    let fy = 26;
+    [h.frCountry, h.frRegion, h.frSchoolName, `B.P.: ${h.frPoBox}`].forEach((line) => {
+      doc.text(line, rightX, fy, { width: colW, align: 'center' });
+      fy += 8;
+    });
+
+    const centerX = leftX + pageW / 2;
+    doc.save();
+    doc.roundedRect(centerX - 24, 24, 48, 30, 5).fillAndStroke('#ecfdf5', '#065f46');
+    doc.fontSize(12).font('Helvetica-Bold').fillColor('#065f46');
+    doc.text('SBC', centerX - 24, 34, { width: 48, align: 'center' });
+    doc.restore();
+
+    y = Math.max(y, fy) + 8;
+    doc.rect(leftX, y, pageW, 24).fill('#065f46');
+    doc.fontSize(11).font('Helvetica-Bold').fillColor('#ffffff');
+    doc.text(`OFFICIAL FEE RECEIPT / REÇU OFFICIEL — ${payload.receiptNo}`, leftX, y + 7, {
+      width: pageW,
+      align: 'center',
+    });
+    y += 34;
+
+    // Student & Payment Metadata Grid
+    doc.rect(leftX, y, pageW, 86).fillAndStroke('#f8faf9', '#d1d5db');
+    doc.fillColor('#111827').fontSize(8.5).font('Helvetica-Bold');
+    doc.text(`Student / Élève: ${payload.studentName}`, leftX + 12, y + 10);
+    doc.text(`Date: ${payload.date}`, leftX + 340, y + 10);
+    doc.font('Helvetica').fontSize(8);
+    doc.text(`Matricule: ${payload.studentMatricule}`, leftX + 12, y + 26);
+    doc.text(`Class / Classe: ${payload.className}`, leftX + 200, y + 26);
+    doc.text(`Status: ${payload.status}`, leftX + 340, y + 26);
+    doc.text(`Parent / Guardian: ${payload.parentName || '—'}`, leftX + 12, y + 42);
+    doc.text(`Method / Mode: ${payload.method}`, leftX + 200, y + 42);
+    doc.text(`Ref: ${payload.reference}`, leftX + 340, y + 42);
+    doc.text(`Recorded by: ${payload.recordedBy || 'Automated / Webhook'}`, leftX + 12, y + 58);
+    y += 98;
+
+    // Amount & Balance highlight bar
+    doc.rect(leftX, y, pageW, 44).fillAndStroke('#ecfdf5', '#065f46');
+    doc.fillColor('#064e3b').fontSize(8).font('Helvetica-Bold');
+    doc.text('AMOUNT PAID / MONTANT PAYÉ', leftX + 14, y + 8);
+    doc.fontSize(15).text(fmtXaf(payload.amount), leftX + 14, y + 20);
+
+    doc.fontSize(8).font('Helvetica-Bold').fillColor('#374151');
+    doc.text('BALANCE AFTER PAYMENT / SOLDE RESTANT', leftX + 300, y + 8, { width: 215, align: 'right' });
+    doc.fontSize(14).fillColor(payload.balanceAfter <= 0 ? '#065f46' : '#b45309');
+    doc.text(fmtXaf(Math.max(0, payload.balanceAfter)), leftX + 300, y + 20, { width: 215, align: 'right' });
+    y += 60;
+
+    // Signatures
+    doc.fillColor('#374151').fontSize(7.5).font('Helvetica-Bold');
+    doc.text('Parent / Payer Signature', leftX + 14, y);
+    doc.text('Bursar / Accountant Signature & Stamp', leftX + pageW - 210, y);
+    doc.moveTo(leftX + 14, y + 28).lineTo(leftX + 180, y + 28).strokeColor('#9ca3af').stroke();
+    doc.moveTo(leftX + pageW - 210, y + 28).lineTo(leftX + pageW - 14, y + 28).strokeColor('#9ca3af').stroke();
+
+    doc.fontSize(6.5).font('Helvetica').fillColor('#6b7280');
+    doc.text(
+      'Append-only official school receipt. Keep for your records. / Reçu officiel à conserver.',
+      leftX,
+      doc.page.height - 34,
+      { width: pageW, align: 'center' }
+    );
+
+    doc.end();
+  });
+}
+

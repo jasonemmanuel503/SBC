@@ -1,5 +1,7 @@
-import type { FeeInstallment, PaymentRecord, PayrollLine, RateCard } from '@/types/domain';
+import type { FeeInstallment, ParentPreferences, PaymentRecord, PayrollLine, RateCard } from '@/types/domain';
 import { db, delay } from '@/services/mock/db';
+import { publishSchoolEvent } from '@/lib/realtimeBus';
+import { formatFcfa } from '@/lib/format';
 
 export interface TeacherRateHistoryEntry {
   id: string;
@@ -12,6 +14,27 @@ export interface TeacherRateHistoryEntry {
 }
 
 const rateHistory: TeacherRateHistoryEntry[] = [];
+const parentPrefsStore = new Map<string, ParentPreferences>();
+
+function applyPaymentToInstallments(studentId: string, amount: number, installmentId?: string) {
+  let remaining = amount;
+  const targets = installmentId
+    ? [
+        ...db.installments.filter((i) => i.id === installmentId),
+        ...db.installments.filter((i) => i.studentId === studentId && i.id !== installmentId),
+      ]
+    : db.installments.filter((i) => i.studentId === studentId);
+
+  for (const ins of targets) {
+    if (remaining <= 0) break;
+    const owed = Math.max(0, ins.amount - ins.paidAmount);
+    if (owed <= 0) continue;
+    const apply = Math.min(owed, remaining);
+    ins.paidAmount += apply;
+    remaining -= apply;
+    ins.status = ins.paidAmount >= ins.amount ? 'Paid' : 'Partial';
+  }
+}
 
 export const financeService = {
   listRateCards(): Promise<RateCard[]> {
@@ -188,6 +211,114 @@ export const financeService = {
     const items = parentId ? db.payments.filter((p) => p.parentId === parentId) : db.payments;
     return delay(structuredClone([...items].sort((a, b) => b.date.localeCompare(a.date))));
   },
+  listPendingPayments(): Promise<PaymentRecord[]> {
+    return delay(
+      structuredClone(
+        db.payments.filter((p) => p.status === 'Pending').sort((a, b) => b.date.localeCompare(a.date))
+      )
+    );
+  },
+  getDailyCollections(dateIso?: string): Promise<number> {
+    const target = dateIso || new Date().toISOString().slice(0, 10);
+    const total = db.payments
+      .filter((p) => p.status === 'Confirmed' && p.date.slice(0, 10) === target)
+      .reduce((sum, p) => sum + p.amount, 0);
+    return delay(total, 40);
+  },
+  getOverdueInstallments(): Promise<FeeInstallment[]> {
+    return delay(
+      structuredClone(
+        db.installments.filter((i) => i.status === 'Overdue' && i.paidAmount < i.amount)
+      )
+    );
+  },
+  recordPendingPayment(input: {
+    studentId: string;
+    parentId: string;
+    amount: number;
+    method: PaymentRecord['method'];
+    reference: string;
+  }): Promise<PaymentRecord> {
+    const existing = db.payments.find((p) => p.reference === input.reference);
+    if (existing) return delay(structuredClone(existing), 40);
+    const payment: PaymentRecord = {
+      id: `pmt-pend-${Date.now()}`,
+      schoolId: db.schools[0].id,
+      receiptNo: 'PENDING',
+      studentId: input.studentId,
+      parentId: input.parentId,
+      amount: input.amount,
+      method: input.method,
+      reference: input.reference,
+      date: new Date().toISOString().slice(0, 10),
+      status: 'Pending',
+    };
+    db.payments.unshift(payment);
+    return delay(structuredClone(payment), 80);
+  },
+  reconcilePayment(
+    paymentId: string,
+    targetStatus: 'Confirmed' | 'Failed',
+    actorName?: string
+  ): Promise<PaymentRecord | undefined> {
+    const p = db.payments.find((x) => x.id === paymentId);
+    if (!p || p.status !== 'Pending') return delay(undefined, 60);
+    p.status = targetStatus;
+    p.recordedBy = actorName;
+    if (targetStatus === 'Confirmed') {
+      p.receiptNo = `${db.schools[0].abbr}-RCP-${2600 + db.payments.filter((x) => x.status === 'Confirmed').length}`;
+      applyPaymentToInstallments(p.studentId, p.amount);
+      publishSchoolEvent({
+        schoolId: p.schoolId,
+        targetRole: 'parent',
+        kind: 'payment_received',
+        title: `Payment confirmed · ${p.receiptNo}`,
+        message: `${formatFcfa(p.amount)} received via ${p.method}.`,
+        payload: { paymentId: p.id, receiptNo: p.receiptNo, studentId: p.studentId, amount: p.amount },
+      });
+    }
+    return delay(structuredClone(p), 100);
+  },
+  getParentPreferences(parentId: string): Promise<ParentPreferences> {
+    const saved = parentPrefsStore.get(parentId);
+    if (saved) return delay(structuredClone(saved), 40);
+    try {
+      const raw = localStorage.getItem(`sbc_parent_prefs_${parentId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as ParentPreferences;
+        parentPrefsStore.set(parentId, parsed);
+        return delay(structuredClone(parsed), 40);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return delay(
+      {
+        parentId,
+        language: 'en',
+        whatsappOptOut: false,
+        updatedAt: new Date().toISOString(),
+      },
+      40
+    );
+  },
+  saveParentPreferences(patch: {
+    parentId: string;
+    language: 'en' | 'fr';
+    whatsappOptOut: boolean;
+  }): Promise<ParentPreferences> {
+    const next: ParentPreferences = {
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    parentPrefsStore.set(patch.parentId, next);
+    try {
+      localStorage.setItem(`sbc_parent_prefs_${patch.parentId}`, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    return delay(structuredClone(next), 60);
+  },
   recordPayment(input: {
     studentId: string;
     parentId: string;
@@ -195,9 +326,10 @@ export const financeService = {
     amount: number;
     method: PaymentRecord['method'];
     reference?: string;
+    proofRef?: string;
     recordedBy?: string;
   }): Promise<PaymentRecord> {
-    const receiptNo = `${db.schools[0].abbr}-RCP-${2600 + db.payments.length + 1}`;
+    const receiptNo = `${db.schools[0].abbr}-RCP-${2600 + db.payments.filter((p) => p.status === 'Confirmed').length + 1}`;
     const payment: PaymentRecord = {
       id: `pmt-${Date.now()}`,
       schoolId: db.schools[0].id,
@@ -206,31 +338,25 @@ export const financeService = {
       parentId: input.parentId,
       amount: input.amount,
       method: input.method,
-      reference: input.reference || `${input.method === 'Orange Money' ? 'OM' : 'MOMO'}-${Math.floor(1000000 + Math.random() * 8999999)}`,
-      date: '2026-12-17',
+      reference:
+        input.reference ||
+        `${input.method === 'Orange Money' ? 'OM' : input.method === 'Futura Pay' ? 'FP' : input.method === 'Cash' ? 'CASH' : 'MOMO'}-${Math.floor(1000000 + Math.random() * 8999999)}`,
+      proofRef: input.proofRef,
+      date: new Date().toISOString().slice(0, 10),
       status: 'Confirmed',
       recordedBy: input.recordedBy,
     };
     db.payments.unshift(payment);
+    applyPaymentToInstallments(input.studentId, input.amount, input.installmentId);
 
-    // Apply payment to target installment or oldest unpaid installments
-    let remaining = input.amount;
-    const targets = input.installmentId
-      ? [
-          ...db.installments.filter((i) => i.id === input.installmentId),
-          ...db.installments.filter((i) => i.studentId === input.studentId && i.id !== input.installmentId),
-        ]
-      : db.installments.filter((i) => i.studentId === input.studentId);
-
-    for (const ins of targets) {
-      if (remaining <= 0) break;
-      const owed = Math.max(0, ins.amount - ins.paidAmount);
-      if (owed <= 0) continue;
-      const apply = Math.min(owed, remaining);
-      ins.paidAmount += apply;
-      remaining -= apply;
-      ins.status = ins.paidAmount >= ins.amount ? 'Paid' : 'Partial';
-    }
+    publishSchoolEvent({
+      schoolId: payment.schoolId,
+      targetRole: 'parent',
+      kind: 'payment_received',
+      title: `Payment receipt · ${receiptNo}`,
+      message: `${formatFcfa(input.amount)} recorded via ${input.method}.`,
+      payload: { paymentId: payment.id, receiptNo, studentId: input.studentId, amount: input.amount },
+    });
 
     return delay(structuredClone(payment), 140);
   },

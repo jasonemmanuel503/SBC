@@ -1,32 +1,49 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LuArrowLeft, LuCircleCheck, LuGraduationCap, LuHistory, LuSmartphone, LuWallet } from 'react-icons/lu';
+import {
+  LuArrowLeft,
+  LuBellOff,
+  LuBellRing,
+  LuCircleCheck,
+  LuDownload,
+  LuGraduationCap,
+  LuHistory,
+  LuLock,
+  LuSmartphone,
+  LuWallet,
+} from 'react-icons/lu';
 import type {
   AbsenceEntry,
   ClassRoom,
   CompiledReportCard,
   FeeInstallment,
+  ParentPreferences,
   PaymentRecord,
+  School,
   Student,
 } from '@/types/domain';
-import { directoryService } from '@/services/schoolApi';
-import { attendanceService, reportCardService } from '@/services/academicApi';
+import { directoryService, schoolService } from '@/services/schoolApi';
+import { attendanceService, marksService, reportCardService } from '@/services/academicApi';
 import { financeService } from '@/services/financeApi';
 import { formatDateShort, formatFcfa, periodsToHours } from '@/lib/format';
 import { getMarkTintStyle } from '@/lib/marks';
 import { apiFetch } from '@/lib/apiClient';
+import { downloadPaymentReceiptPdf } from '@/lib/receiptPdf';
+import { subscribeSchoolEvents } from '@/lib/realtimeBus';
 import { useAppStore } from '@/store/useAppStore';
 import { AppShell } from '@/components/layout/AppShell';
 import { Badge, Button, Card, KpiCard, ProgressBar } from '@/components/ui/primitives';
 import { Overlay } from '@/components/ui/Overlay';
 import { Field, TextInput } from '@/components/ui/forms';
 
+type PayMethodLabel = 'Futura Pay' | 'MTN MoMo' | 'Orange Money' | 'AFG Bank';
+
 export function ParentPortalPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const { showToast } = useAppStore();
+  const { session, showToast } = useAppStore();
 
   const view: 'fees' | 'children' | 'history' = location.pathname.includes('/children')
     ? 'children'
@@ -34,7 +51,10 @@ export function ParentPortalPage() {
     ? 'history'
     : 'fees';
 
-  const parentId = 'pa-01'; // Mme. Lawan Fatima (Lawan Laure + Lawan Boris)
+  // Strictly scope parent role to their own linked parent account.
+  const parentId = session?.activeRole === 'parent' ? session.userId : 'pa-01';
+
+  const [school, setSchool] = useState<School | null>(null);
   const [children, setChildren] = useState<Student[]>([]);
   const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [installments, setInstallments] = useState<FeeInstallment[]>([]);
@@ -42,39 +62,70 @@ export function ParentPortalPage() {
   const [absences, setAbsences] = useState<AbsenceEntry[]>([]);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [childCard, setChildCard] = useState<CompiledReportCard | null>(null);
+  const [childResultsPublished, setChildResultsPublished] = useState(false);
+  const [prefs, setPrefs] = useState<ParentPreferences>({
+    parentId,
+    language: 'en',
+    whatsappOptOut: false,
+    updatedAt: '',
+  });
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   // Payment overlay
   const [payModal, setPayModal] = useState<{ student: Student; installment?: FeeInstallment } | null>(null);
   const [payAmount, setPayAmount] = useState('25000');
-  const [payMethod, setPayMethod] = useState<'MTN MoMo' | 'Orange Money' | 'AFG Bank'>('MTN MoMo');
-  const [payPhone, setPayPhone] = useState('+237 6 75 88 99 00');
+  const [payMethod, setPayMethod] = useState<PayMethodLabel>('Futura Pay');
+  const [payPhone, setPayPhone] = useState(session?.phone || '+237 6 75 88 99 00');
   const [payBusy, setPayBusy] = useState(false);
   const [payNotice, setPayNotice] = useState('');
 
   const load = () => {
     void Promise.all([
+      schoolService.getActiveSchool(),
       directoryService.listStudents(),
       directoryService.listClasses(),
       financeService.listInstallments(),
       financeService.listPayments(parentId),
       attendanceService.listAbsences(),
-    ]).then(([st, cl, ins, pm, ab]) => {
+      financeService.getParentPreferences(parentId),
+    ]).then(([sc, st, cl, ins, pm, ab, pf]) => {
+      setSchool(sc);
       setChildren(st.filter((s) => s.parentId === parentId));
       setClasses(cl);
       setInstallments(ins);
       setPayments(pm);
       setAbsences(ab);
+      setPrefs(pf);
     });
   };
 
-  useEffect(load, []);
+  useEffect(load, [parentId]);
 
+  useEffect(() => {
+    return subscribeSchoolEvents(session?.schoolId || 'sch-sbc', (ev) => {
+      if (ev.kind === 'payment_received' || ev.kind === 'results_published') {
+        load();
+      }
+    });
+  }, [session?.schoolId, parentId]);
+
+  // Enforce published-results-only rule for parents
   useEffect(() => {
     if (!selectedChildId) return;
     const ch = children.find((c) => c.id === selectedChildId);
     if (!ch) return;
-    void reportCardService.compileClass(ch.classId, 1).then((cards) => {
-      setChildCard(cards.find((c) => c.studentId === ch.id) ?? null);
+    void marksService.listSheets().then((sheets) => {
+      const published = sheets
+        .filter((s) => s.classId === ch.classId)
+        .some((s) => s.status === 'Locked' || Boolean(s.publishedAt));
+      setChildResultsPublished(published);
+      if (!published) {
+        setChildCard(null);
+        return;
+      }
+      void reportCardService.compileClass(ch.classId, 1).then((cards) => {
+        setChildCard(cards.find((c) => c.studentId === ch.id) ?? null);
+      });
     });
   }, [selectedChildId, children]);
 
@@ -87,9 +138,11 @@ export function ParentPortalPage() {
   const openPay = (student: Student, installment?: FeeInstallment) => {
     const owed = installment ? Math.max(0, installment.amount - installment.paidAmount) : 50000;
     setPayAmount(String(Math.min(owed || 25000, 50000)));
+    setPayNotice('');
     setPayModal({ student, installment });
   };
 
+  // Server-authoritative initiation: client NEVER marks a payment as paid.
   const handlePay = async () => {
     if (!payModal) return;
     const amt = Number(payAmount);
@@ -100,7 +153,9 @@ export function ParentPortalPage() {
     setPayBusy(true);
     setPayNotice('');
     const providerKey =
-      payMethod === 'Orange Money'
+      payMethod === 'Futura Pay'
+        ? 'futura_pay'
+        : payMethod === 'Orange Money'
         ? 'orange_money'
         : payMethod === 'AFG Bank'
         ? 'afg_bank'
@@ -113,6 +168,7 @@ export function ParentPortalPage() {
           amount: amt,
           phone: payPhone,
           studentId: payModal.student.id,
+          parentId,
           installmentId: payModal.installment?.id,
         }),
       });
@@ -121,6 +177,7 @@ export function ParentPortalPage() {
         status?: string;
         reference?: string;
         message?: string;
+        checkoutUrl?: string;
         error?: string;
       } | null;
 
@@ -129,15 +186,28 @@ export function ParentPortalPage() {
         return;
       }
 
+      if (json?.reference) {
+        await financeService.recordPendingPayment({
+          studentId: payModal.student.id,
+          parentId,
+          amount: amt,
+          method: payMethod === 'AFG Bank' ? 'Bank Transfer' : payMethod,
+          reference: json.reference,
+        });
+        load();
+      }
+
       if (json && !json.configured) {
-        // Provider API credentials not yet set; offer honest preview note instead of claiming live debit.
-        setPayNotice(`${json.message} Use "Record preview receipt" below to update the balance locally.`);
+        setPayNotice(
+          `${json.message || 'Provider not configured yet.'} Reference ${json.reference || ''} is queued as Pending for Accountant verification.`
+        );
+        showToast(`Payment intent ${json.reference || ''} created (Pending).`);
         return;
       }
 
       if (json?.status === 'pending') {
         setPayModal(null);
-        showToast(json.message || `Payment prompt sent (${json.reference}).`);
+        showToast(json.message || `Payment prompt sent (${json.reference}). Awaiting webhook confirmation.`);
         return;
       }
 
@@ -149,22 +219,50 @@ export function ParentPortalPage() {
     }
   };
 
-  const handleRecordPreviewReceipt = async () => {
-    if (!payModal) return;
-    const amt = Number(payAmount);
-    if (!amt || amt <= 0) return;
-    await financeService.recordPayment({
-      studentId: payModal.student.id,
-      parentId,
-      installmentId: payModal.installment?.id,
-      amount: amt,
-      method: payMethod === 'AFG Bank' ? 'Bank Transfer' : payMethod,
+  const handleDownloadReceipt = async (p: PaymentRecord) => {
+    if (!school || p.status !== 'Confirmed') return;
+    setDownloadingId(p.id);
+    const st = children.find((c) => c.id === p.studentId);
+    const clsName = classes.find((c) => c.id === st?.classId)?.name ?? '';
+    const stIns = installments.filter((i) => i.studentId === p.studentId);
+    const balanceAfter = Math.max(
+      0,
+      stIns.reduce((s, i) => s + i.amount - i.paidAmount, 0)
+    );
+    const result = await downloadPaymentReceiptPdf({
+      school,
+      payment: p,
+      student: st,
+      className: clsName,
+      parentName: session?.fullName,
+      balanceAfter,
     });
-    setPayNotice('');
-    setPayModal(null);
-    showToast(`Recorded preview receipt for ${formatFcfa(amt)} (${payMethod}).`);
-    load();
+    setDownloadingId(null);
+    if (!result.ok) {
+      showToast(result.error || 'Could not download PDF receipt.');
+    }
   };
+
+  const updatePrefs = async (patch: Partial<Pick<ParentPreferences, 'language' | 'whatsappOptOut'>>) => {
+    const next = await financeService.saveParentPreferences({
+      parentId,
+      language: patch.language ?? prefs.language,
+      whatsappOptOut: patch.whatsappOptOut ?? prefs.whatsappOptOut,
+    });
+    setPrefs(next);
+    if (patch.language) {
+      void i18n.changeLanguage(patch.language);
+    }
+    showToast(
+      patch.whatsappOptOut !== undefined
+        ? patch.whatsappOptOut
+          ? 'WhatsApp fee & absence reminders paused.'
+          : 'WhatsApp reminders enabled.'
+        : `Preferred reminder language set to ${next.language.toUpperCase()}.`
+    );
+  };
+
+  const confirmedPayments = payments.filter((p) => p.status === 'Confirmed');
 
   // Child Profile sub-view
   const selectedChild = selectedChildId ? children.find((c) => c.id === selectedChildId) : null;
@@ -224,12 +322,12 @@ export function ParentPortalPage() {
             })}
           </Card>
 
-          {/* Latest published results with grade-tinted boxes */}
-          {childCard && (
+          {/* Published results only */}
+          {childResultsPublished && childCard ? (
             <Card className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-extrabold text-[var(--ink)]">Latest published results — Term 1</h2>
+                  <h2 className="text-sm font-extrabold text-[var(--ink)]">Published results — Term 1</h2>
                   <div className="text-xs text-[var(--mut)]">
                     Term Avg: <b className="text-[var(--ink)]">{childCard.termAvg.toFixed(2)}/20</b> · Rank: <b>{childCard.combinedRank}/{childCard.combinedTotal}</b>
                   </div>
@@ -250,6 +348,14 @@ export function ParentPortalPage() {
                     </div>
                   );
                 })}
+              </div>
+            </Card>
+          ) : (
+            <Card className="flex items-center gap-3 text-xs text-[var(--mut)]">
+              <LuLock size={18} className="shrink-0 text-[var(--p)]" />
+              <div>
+                <div className="font-bold text-[var(--ink)]">Results not yet published</div>
+                Official Term 1 grades appear here only after the Principal or Vice Principal publishes the class results.
               </div>
             </Card>
           )}
@@ -322,6 +428,48 @@ export function ParentPortalPage() {
                 );
               })}
             </div>
+
+            {/* WhatsApp Reminders & Language Preferences */}
+            <Card className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-[12px] bg-[var(--tint)] text-[var(--p)] flex items-center justify-center">
+                  {prefs.whatsappOptOut ? <LuBellOff size={18} /> : <LuBellRing size={18} />}
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-[var(--ink)]">WhatsApp reminder preferences</div>
+                  <div className="text-xs text-[var(--mut)]">
+                    {prefs.whatsappOptOut
+                      ? 'Opted out of automatic fee & absence reminders.'
+                      : 'Receive fee, absence, and published results alerts in your preferred language.'}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-[10px] border border-[var(--line)] overflow-hidden">
+                  {(['en', 'fr'] as const).map((lng) => (
+                    <button
+                      key={lng}
+                      type="button"
+                      onClick={() => void updatePrefs({ language: lng })}
+                      className={`px-3 h-8 text-xs font-extrabold cursor-pointer ${
+                        prefs.language === lng
+                          ? 'bg-[var(--p)] text-white'
+                          : 'bg-white text-[var(--mut)]'
+                      }`}
+                    >
+                      {lng.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                <Button
+                  size="sm"
+                  variant={prefs.whatsappOptOut ? 'primary' : 'secondary'}
+                  onClick={() => void updatePrefs({ whatsappOptOut: !prefs.whatsappOptOut })}
+                >
+                  {prefs.whatsappOptOut ? 'Resume reminders' : 'Pause WhatsApp'}
+                </Button>
+              </div>
+            </Card>
           </>
         )}
 
@@ -347,8 +495,8 @@ export function ParentPortalPage() {
         {view === 'history' && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <KpiCard icon={<LuHistory size={18} />} value={payments.length} label="Confirmed payments" />
-              <KpiCard icon={<LuCircleCheck size={18} />} iconTone="blue" value={formatFcfa(payments.reduce((s, p) => s + p.amount, 0))} label="Total paid to date" />
+              <KpiCard icon={<LuHistory size={18} />} value={confirmedPayments.length} label="Confirmed payments" />
+              <KpiCard icon={<LuCircleCheck size={18} />} iconTone="blue" value={formatFcfa(confirmedPayments.reduce((s, p) => s + p.amount, 0))} label="Total paid to date" />
             </div>
             <Card className="p-0 overflow-hidden">
               <div className="divide-y divide-[var(--line)]">
@@ -360,11 +508,27 @@ export function ParentPortalPage() {
                       </div>
                       <div className="text-xs text-[var(--mut)]">
                         {formatDateShort(p.date)} · {p.method} · <span className="font-mono">{p.receiptNo}</span>
+                        {p.reference ? ` · Ref ${p.reference}` : ''}
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div className="text-sm font-extrabold text-[var(--p)] tabular-nums">{formatFcfa(p.amount)}</div>
-                      <Badge tone="primary">{p.status}</Badge>
+                    <div className="flex items-center gap-3">
+                      <div className="text-right">
+                        <div className="text-sm font-extrabold text-[var(--p)] tabular-nums">{formatFcfa(p.amount)}</div>
+                        <Badge tone={p.status === 'Confirmed' ? 'primary' : p.status === 'Failed' ? 'rose' : 'amber'}>
+                          {p.status}
+                        </Badge>
+                      </div>
+                      {p.status === 'Confirmed' && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={<LuDownload size={13} />}
+                          disabled={downloadingId === p.id}
+                          onClick={() => void handleDownloadReceipt(p)}
+                        >
+                          {downloadingId === p.id ? 'PDF…' : 'Receipt'}
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -374,7 +538,7 @@ export function ParentPortalPage() {
         )}
       </div>
 
-      {/* Pay Installment Modal — 25k / 50k / Full + MTN MoMo / Orange Money */}
+      {/* Pay Installment Modal — 25k / 50k / Full + Futura Pay / MTN MoMo / Orange Money / AFG Bank */}
       <Overlay
         open={Boolean(payModal)}
         onClose={() => setPayModal(null)}
@@ -412,8 +576,8 @@ export function ParentPortalPage() {
               <TextInput type="number" min={1000} value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
             </Field>
 
-            <div className="grid grid-cols-3 gap-2">
-              {(['MTN MoMo', 'Orange Money', 'AFG Bank'] as const).map((m) => (
+            <div className="grid grid-cols-2 gap-2">
+              {(['Futura Pay', 'MTN MoMo', 'Orange Money', 'AFG Bank'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -421,9 +585,11 @@ export function ParentPortalPage() {
                     setPayMethod(m);
                     setPayNotice('');
                   }}
-                  className={`h-12 rounded-[12px] border text-[11px] font-extrabold cursor-pointer flex items-center justify-center gap-1 px-1 text-center ${
+                  className={`h-11 rounded-[12px] border text-[11px] font-extrabold cursor-pointer flex items-center justify-center gap-1.5 px-2 text-center ${
                     payMethod === m
-                      ? m === 'MTN MoMo'
+                      ? m === 'Futura Pay'
+                        ? 'bg-[var(--tint)] border-[var(--p)] text-[var(--p2)]'
+                        : m === 'MTN MoMo'
                         ? 'bg-[#fef3c7] border-[#d97706] text-[#92400e]'
                         : m === 'Orange Money'
                         ? 'bg-[#ffedd5] border-[#ea580c] text-[#9a3412]'
@@ -440,6 +606,10 @@ export function ParentPortalPage() {
               <TextInput value={payPhone} onChange={(e) => setPayPhone(e.target.value)} />
             </Field>
 
+            <div className="rounded-[10px] border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-[11px] text-[var(--mut)]">
+              Payments are marked paid only after server webhook verification or Accountant confirmation.
+            </div>
+
             {payNotice && (
               <div className="rounded-[10px] border border-[#fde68a] bg-[#fffbeb] p-2.5 text-[11px] font-semibold text-[#92400e]">
                 {payNotice}
@@ -449,11 +619,6 @@ export function ParentPortalPage() {
             <Button fullWidth disabled={payBusy} onClick={() => void handlePay()}>
               {payBusy ? 'Contacting provider…' : `${t('parent.confirmPayment')} · ${formatFcfa(Number(payAmount) || 0)}`}
             </Button>
-            {payNotice.includes('preview receipt') && (
-              <Button fullWidth variant="secondary" onClick={() => void handleRecordPreviewReceipt()}>
-                Record preview receipt locally
-              </Button>
-            )}
           </div>
         )}
       </Overlay>

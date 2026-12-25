@@ -221,8 +221,9 @@ export interface Database {
           student_id: string;
           payer_parent_id: string | null;
           amount: number;
-          method: 'mtn_momo' | 'orange_money' | 'afg_bank' | 'cash' | 'bank';
+          method: 'futura_pay' | 'mtn_momo' | 'orange_money' | 'afg_bank' | 'cash' | 'bank';
           provider_ref: string | null;
+          proof_path: string | null;
           status: 'pending' | 'succeeded' | 'failed';
           recorded_by: string | null;
           receipt_no: string | null;
@@ -234,13 +235,35 @@ export interface Database {
           school_id: string;
           student_id: string;
           amount: number;
-          method: 'mtn_momo' | 'orange_money' | 'afg_bank' | 'cash' | 'bank';
+          method: 'futura_pay' | 'mtn_momo' | 'orange_money' | 'afg_bank' | 'cash' | 'bank';
           provider_ref?: string | null;
+          proof_path?: string | null;
           status?: 'pending' | 'succeeded' | 'failed';
         };
         Update: {
           status?: 'pending' | 'succeeded' | 'failed';
           receipt_no?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      parent_preferences: {
+        Row: {
+          parent_id: string;
+          school_id: string;
+          language: 'en' | 'fr';
+          whatsapp_opt_out: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          parent_id: string;
+          school_id: string;
+          language?: 'en' | 'fr';
+          whatsapp_opt_out?: boolean;
+        };
+        Update: {
+          language?: 'en' | 'fr';
+          whatsapp_opt_out?: boolean;
           updated_at?: string;
         };
         Relationships: [];
@@ -422,6 +445,34 @@ export interface Database {
         Args: {
           p_run_id: string;
           p_target_status: string;
+        };
+        Returns: Json;
+      };
+      record_manual_payment: {
+        Args: {
+          p_student_id: string;
+          p_amount: number;
+          p_method: 'futura_pay' | 'mtn_momo' | 'orange_money' | 'afg_bank' | 'cash' | 'bank';
+          p_reference?: string | null;
+          p_proof_path?: string | null;
+        };
+        Returns: Json;
+      };
+      reconcile_pending_payment: {
+        Args: {
+          p_payment_id: string;
+          p_status: 'pending' | 'succeeded' | 'failed';
+          p_reference?: string | null;
+        };
+        Returns: Json;
+      };
+      apply_webhook_payment_event: {
+        Args: {
+          p_provider: string;
+          p_event_id: string;
+          p_reference: string;
+          p_status: 'pending' | 'succeeded' | 'failed';
+          p_payload?: Json;
         };
         Returns: Json;
       };
