@@ -7,6 +7,7 @@ import {
   LuTrendingUp,
   LuWallet,
 } from 'react-icons/lu';
+import { CampusBackdropSlider } from '@/components/ui/CampusBackdropSlider';
 import { ThemePickerButton } from '@/components/ui/ThemePicker';
 import { useAppStore } from '@/store/useAppStore';
 import { cn } from '@/lib/cn';
@@ -80,14 +81,17 @@ export function LandingPage() {
           </div>
         </header>
 
-        {/* Hero banner matching 01-landing.png */}
-        <section className="rounded-[20px] bg-[var(--hero-bg)] border border-white/10 text-white px-6 sm:px-9 py-7 sm:py-8 shadow-sm">
-          <h1 className="text-[26px] sm:text-[32px] font-extrabold tracking-tight leading-tight max-w-xl">
-            {t('brand.heroTitle')}
-          </h1>
-          <p className="text-sm sm:text-[15px] text-white/85 mt-2.5 max-w-lg leading-relaxed">
-            {t('brand.heroSub')}
-          </p>
+        {/* Hero banner with desktop auto-swiping school photography & theme color overlay */}
+        <section className="relative overflow-hidden rounded-[20px] bg-[var(--hero-bg)] border border-white/10 text-white px-6 sm:px-9 py-7 sm:py-9 md:min-h-[220px] flex flex-col justify-center shadow-sm">
+          <CampusBackdropSlider portal="landing" variant="hero" />
+          <div className="relative z-10">
+            <h1 className="text-[26px] sm:text-[34px] font-extrabold tracking-tight leading-tight max-w-xl [text-wrap:balance]">
+              {t('brand.heroTitle')}
+            </h1>
+            <p className="text-sm sm:text-[15px] text-white/90 mt-2.5 max-w-lg leading-relaxed">
+              {t('brand.heroSub')}
+            </p>
+          </div>
         </section>
 
         {/* 4 Entry Cards */}

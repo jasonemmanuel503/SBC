@@ -4,7 +4,6 @@ import type { PaletteKey } from '@/types/domain';
 import { PALETTE_PRESETS } from '@/lib/roleConfig';
 import {
   ICON_TILE_LIST,
-  ICON_TILES,
   resolveThemeTokens,
   SURFACE_THEME_LIST,
   type IconTileId,
@@ -116,12 +115,12 @@ export function ThemeStudioPanel({ compact = false }: { compact?: boolean }) {
         <ThemeMiniPreview surfaceTheme={surfaceTheme} palette={palette} iconTile={iconTile} />
 
         <div className="flex flex-col gap-4">
-          {/* 5 Surface themes from reference image */}
+          {/* 5 Surface themes — clean name-only selector */}
           <div>
             <div className="text-xs font-extrabold text-[var(--ink)] mb-2">
               Theme palettes
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {SURFACE_THEME_LIST.map((theme) => {
                 const active = surfaceTheme === theme.id;
                 return (
@@ -130,50 +129,38 @@ export function ThemeStudioPanel({ compact = false }: { compact?: boolean }) {
                     type="button"
                     onClick={() => setSurfaceTheme(theme.id)}
                     className={cn(
-                      'rounded-[12px] border p-3 text-left transition-all cursor-pointer flex flex-col gap-2',
+                      'min-h-[46px] rounded-[12px] border px-3.5 py-2.5 text-left transition-all cursor-pointer flex items-center justify-between gap-2 whitespace-nowrap',
                       active
-                        ? 'border-[var(--p)] bg-[var(--tint)]'
-                        : 'border-[var(--line)] bg-[var(--surface)] hover:border-[var(--p)]/40'
+                        ? 'border-[var(--p)] bg-[var(--tint)] text-[var(--p)]'
+                        : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--p)]/40'
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-[var(--ink)]">
-                        {theme.label}
+                    <span className={cn('text-xs font-bold truncate', active ? 'text-[var(--p)]' : 'text-[var(--ink)]')}>
+                      {theme.label}
+                    </span>
+                    {active ? (
+                      <span className="w-5 h-5 rounded-full bg-[var(--p)] text-[var(--on-p)] flex items-center justify-center shrink-0">
+                        <LuCheck size={12} />
                       </span>
-                      {active ? (
-                        <span className="w-5 h-5 rounded-full bg-[var(--p)] text-[var(--on-p)] flex items-center justify-center">
-                          <LuCheck size={12} />
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-semibold uppercase text-[var(--mut)]">
-                          {theme.mode}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {theme.swatches.map((hex) => (
-                        <span
-                          key={hex}
-                          className="h-4 flex-1 rounded-[5px] border border-black/10"
-                          style={{ backgroundColor: hex }}
-                          title={hex}
-                        />
-                      ))}
-                    </div>
+                    ) : (
+                      <span className="text-[11px] font-medium text-[var(--mut)] shrink-0">
+                        {theme.mode === 'dark' ? 'Dark' : 'Light'}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Existing 4 school brand palettes */}
+          {/* Existing 4 school brand accents — clean name-only selector */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-2">
               <span className="text-xs font-extrabold text-[var(--ink)]">
                 School brand accents (Light mode)
               </span>
               {surfaceTheme !== 'light' && (
-                <span className="text-[10px] font-semibold text-[var(--mut)]">
+                <span className="text-[11px] font-medium text-[var(--mut)]">
                   Switches to Light
                 </span>
               )}
@@ -188,16 +175,13 @@ export function ThemeStudioPanel({ compact = false }: { compact?: boolean }) {
                     type="button"
                     onClick={() => setPalette(key)}
                     className={cn(
-                      'h-9 px-3 rounded-[10px] border text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors',
+                      'h-9 px-3.5 rounded-[10px] border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0',
                       active
                         ? 'border-[var(--p)] bg-[var(--tint)] text-[var(--p)]'
                         : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--p)]/40'
                     )}
                   >
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-black/10"
-                      style={{ backgroundColor: preset.p }}
-                    />
+                    {active && <LuCheck size={12} />}
                     {preset.label}
                   </button>
                 );
@@ -264,9 +248,9 @@ export function ThemeStudioPanel({ compact = false }: { compact?: boolean }) {
 
 export function ThemePickerButton({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
-  const { surfaceTheme, palette, iconTile } = useAppStore();
-  const tokens = resolveThemeTokens(surfaceTheme, palette, iconTile);
-  const tile = ICON_TILES[iconTile];
+  const { surfaceTheme } = useAppStore();
+  const activeThemeLabel =
+    SURFACE_THEME_LIST.find((item) => item.id === surfaceTheme)?.label ?? 'Light';
 
   return (
     <>
@@ -274,22 +258,14 @@ export function ThemePickerButton({ className }: { className?: string }) {
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          'h-9 px-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ink)] hover:bg-[var(--bg)] cursor-pointer shrink-0',
+          'h-9 px-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ink)] hover:bg-[var(--bg)] cursor-pointer shrink-0 whitespace-nowrap',
           className
         )}
-        aria-label="Theme & appearance"
+        aria-label={`Theme & appearance: ${activeThemeLabel}`}
         title="Theme & appearance"
       >
-        <span
-          className="w-4 h-4 rounded-full border border-black/15 shrink-0"
-          style={{
-            background:
-              surfaceTheme === 'light'
-                ? tokens.p
-                : `linear-gradient(135deg, ${tile.from}, ${tokens.p})`,
-          }}
-        />
-        <LuPalette size={14} className="text-[var(--mut)] hidden sm:inline" />
+        <LuPalette size={14} className="text-[var(--mut)] shrink-0" />
+        <span className="hidden sm:inline">{activeThemeLabel}</span>
       </button>
 
       <Overlay

@@ -7,6 +7,7 @@ import { DEMO_ACCOUNTS, getHomePathForRole } from '@/lib/roleConfig';
 import { normalizeCmPhone, phoneDigits } from '@/lib/format';
 import { authService } from '@/services/authService';
 import { useAppStore } from '@/store/useAppStore';
+import { CampusBackdropSlider, type BackdropPortal } from '@/components/ui/CampusBackdropSlider';
 import { Button } from '@/components/ui/primitives';
 import { Field, TextInput } from '@/components/ui/forms';
 
@@ -115,24 +116,34 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen grid grid-cols-1 md:grid-cols-2 bg-white">
-      {/* Left deep emerald brand panel matching 02-login.png */}
-      <div className="hidden md:flex flex-col justify-between bg-[var(--p2)] text-white p-10">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-[12px] bg-white/15 border border-white/20 flex items-center justify-center">
+      {/* Left desktop brand panel with auto-swiping school photography & reduced-opacity theme overlay */}
+      <div className="hidden md:flex relative overflow-hidden flex-col justify-between bg-[var(--hero-bg)] text-white p-10 lg:p-12">
+        <CampusBackdropSlider
+          portal={
+            (['teacher', 'admin', 'parent', 'sponsor', 'platform'].includes(entry)
+              ? entry
+              : 'teacher') as BackdropPortal
+          }
+          variant="split"
+        />
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-[12px] bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center">
             <LuHouse size={20} />
           </div>
           <div>
             <div className="text-[15px] font-extrabold leading-tight">{school.shortName}</div>
-            <div className="text-xs text-white/75">{school.subtitle}</div>
+            <div className="text-xs text-white/85">{school.subtitle}</div>
           </div>
         </div>
-        <div>
-          <h2 className="text-[30px] font-extrabold leading-tight">
+        <div className="relative z-10 max-w-md">
+          <h2 className="text-[30px] lg:text-[34px] font-extrabold leading-tight [text-wrap:balance]">
             {t('brand.sloganMarks1')}
             <br />
             {t('brand.sloganMarks2')}
           </h2>
-          <p className="text-sm text-white/80 mt-3 max-w-sm">{t('brand.sloganMarksSub')}</p>
+          <p className="text-sm lg:text-[15px] text-white/90 mt-3 max-w-sm leading-relaxed">
+            {t('brand.sloganMarksSub')}
+          </p>
         </div>
       </div>
 
