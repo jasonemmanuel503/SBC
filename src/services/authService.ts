@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { apiFetch } from '@/lib/apiClient';
+import { getDefaultPortalForRole, isRoleAllowedInPortal, PORTAL_LABELS, type PortalKey } from '@/lib/roleConfig';
 import type { AppSession } from '@/types/domain';
 
 export interface LoginResult {
@@ -13,10 +14,10 @@ export interface LoginResult {
  * otherwise calls our Express scrypt-hashed auth API.
  */
 export const authService = {
-  async login(phone: string, pin: string): Promise<LoginResult> {
+  async login(phone: string, pin: string, portal?: PortalKey): Promise<LoginResult> {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.functions.invoke('login', {
-        body: { phone, pin },
+        body: { phone, pin, portal },
       });
       if (error || !data?.session) {
         throw new Error(error?.message || 'Invalid phone number or PIN.');
@@ -33,30 +34,37 @@ export const authService = {
         full_name: string;
         display_id: string;
       };
+      const session: AppSession = {
+        userId: p.id,
+        schoolId: p.school_id,
+        fullName: p.full_name,
+        phone,
+        code: p.display_id,
+        roles: ['teacher'],
+        activeRole: 'teacher',
+        activeSection: 'secondary',
+        initials: p.full_name
+          .split(' ')
+          .map((part) => part[0] || '')
+          .join('')
+          .slice(0, 2)
+          .toUpperCase(),
+      };
+      if (portal && !isRoleAllowedInPortal(session.activeRole, portal)) {
+        const expected = getDefaultPortalForRole(session.activeRole);
+        throw new Error(
+          `Access blocked: this account cannot sign in to the ${PORTAL_LABELS[portal].en}. Please use the ${PORTAL_LABELS[expected].en}.`
+        );
+      }
       return {
         token: data.session.access_token ?? null,
-        session: {
-          userId: p.id,
-          schoolId: p.school_id,
-          fullName: p.full_name,
-          phone,
-          code: p.display_id,
-          roles: ['teacher'],
-          activeRole: 'teacher',
-          activeSection: 'secondary',
-          initials: p.full_name
-            .split(' ')
-            .map((part) => part[0] || '')
-            .join('')
-            .slice(0, 2)
-            .toUpperCase(),
-        },
+        session,
       };
     }
 
     const res = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ phone, pin }),
+      body: JSON.stringify({ phone, pin, portal }),
     });
     const json = (await res.json().catch(() => null)) as {
       token?: string;
@@ -65,6 +73,12 @@ export const authService = {
     } | null;
     if (!res.ok || !json?.session || !json?.token) {
       throw new Error(json?.error || 'Invalid phone number or PIN.');
+    }
+    if (portal && !isRoleAllowedInPortal(json.session.activeRole, portal)) {
+      const expected = getDefaultPortalForRole(json.session.activeRole);
+      throw new Error(
+        `Access blocked: this account cannot sign in to the ${PORTAL_LABELS[portal].en}. Please use the ${PORTAL_LABELS[expected].en}.`
+      );
     }
     return { token: json.token, session: json.session };
   },

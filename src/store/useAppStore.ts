@@ -184,7 +184,7 @@ export const useAppStore = create<AppState>((set) => ({
 
   switchRole: (role) =>
     set((state) => {
-      if (!state.session) return state;
+      if (!state.session || !state.session.roles.includes(role)) return state;
       return {
         session: { ...state.session, activeRole: role },
         accountOverlayOpen: false,

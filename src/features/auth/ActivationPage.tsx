@@ -94,7 +94,10 @@ export function ActivationPage() {
   return (
     <div className="min-h-screen grid grid-cols-1 md:grid-cols-2 bg-white">
       <div className="hidden md:flex relative overflow-hidden flex-col justify-between bg-[var(--hero-bg)] text-white p-10 lg:p-12">
-        <CampusBackdropSlider portal="activate" variant="split" />
+        <CampusBackdropSlider
+          portal={entry === 'admin' ? 'admin' : entry === 'parent' ? 'parent' : 'activate'}
+          variant="split"
+        />
         <div className="relative z-10 flex items-center gap-3">
           <div className="w-10 h-10 rounded-[12px] bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center">
             <LuHouse size={20} />

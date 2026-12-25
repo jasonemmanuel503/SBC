@@ -8,6 +8,7 @@ import { attachAndroidBackButton, syncNativeStatusBar } from '@/lib/nativeBridge
 import { recordRouteView } from '@/lib/monitoring';
 import { getHomePathForRole, PALETTE_PRESETS } from '@/lib/roleConfig';
 import { detectDeviceLanguage, getSavedLanguageOverride } from '@/i18n';
+import type { RoleKey } from '@/types/domain';
 
 // Eager entry routes for instant first paint on low-end Android devices
 import { LandingPage } from '@/features/auth/LandingPage';
@@ -115,9 +116,18 @@ const queryClient = new QueryClient({
   },
 });
 
-function RequireAuth({ children }: { children: ReactNode }) {
+function RequireAuth({
+  children,
+  allowedRoles,
+}: {
+  children: ReactNode;
+  allowedRoles?: RoleKey[];
+}) {
   const session = useAppStore((s) => s.session);
   if (!session) return <Navigate to="/" replace />;
+  if (allowedRoles && !allowedRoles.includes(session.activeRole)) {
+    return <Navigate to={getHomePathForRole(session.activeRole)} replace />;
+  }
   return <>{children}</>;
 }
 
@@ -196,42 +206,42 @@ export default function App() {
               <Route path="/verify/:reportNo" element={<VerifyReportPage />} />
 
               {/* Teacher Portal */}
-              <Route path="/app/teacher" element={<RequireAuth><TeacherHomePage /></RequireAuth>} />
-              <Route path="/app/teacher/marks" element={<RequireAuth><TeacherMarksPage /></RequireAuth>} />
-              <Route path="/app/teacher/attendance" element={<RequireAuth><TeacherAttendancePage /></RequireAuth>} />
-              <Route path="/app/teacher/lessons" element={<RequireAuth><TeacherLessonsPage /></RequireAuth>} />
-              <Route path="/app/teacher/ai-prep" element={<RequireAuth><TeacherLessonsPage initialTab="ai" /></RequireAuth>} />
-              <Route path="/app/teacher/statistics" element={<RequireAuth><TeacherStatsPage /></RequireAuth>} />
-              <Route path="/app/teacher/pay" element={<RequireAuth><TeacherPayPage /></RequireAuth>} />
+              <Route path="/app/teacher" element={<RequireAuth allowedRoles={['teacher']}><TeacherHomePage /></RequireAuth>} />
+              <Route path="/app/teacher/marks" element={<RequireAuth allowedRoles={['teacher']}><TeacherMarksPage /></RequireAuth>} />
+              <Route path="/app/teacher/attendance" element={<RequireAuth allowedRoles={['teacher']}><TeacherAttendancePage /></RequireAuth>} />
+              <Route path="/app/teacher/lessons" element={<RequireAuth allowedRoles={['teacher']}><TeacherLessonsPage /></RequireAuth>} />
+              <Route path="/app/teacher/ai-prep" element={<RequireAuth allowedRoles={['teacher']}><TeacherLessonsPage initialTab="ai" /></RequireAuth>} />
+              <Route path="/app/teacher/statistics" element={<RequireAuth allowedRoles={['teacher']}><TeacherStatsPage /></RequireAuth>} />
+              <Route path="/app/teacher/pay" element={<RequireAuth allowedRoles={['teacher']}><TeacherPayPage /></RequireAuth>} />
 
               {/* Administration, Discipline, Finance & Reports */}
-              <Route path="/app/overview" element={<RequireAuth><AdminOverviewPage /></RequireAuth>} />
-              <Route path="/app/staff" element={<RequireAuth><StaffPage /></RequireAuth>} />
-              <Route path="/app/students" element={<RequireAuth><StudentsPage /></RequireAuth>} />
-              <Route path="/app/pay-rates" element={<RequireAuth><PayRatesPage /></RequireAuth>} />
-              <Route path="/app/teacher-periods" element={<RequireAuth><TeacherPeriodsPage /></RequireAuth>} />
-              <Route path="/app/mark-sheets" element={<RequireAuth><MarkSheetsPage /></RequireAuth>} />
-              <Route path="/app/report-cards" element={<RequireAuth><ReportCardsPage /></RequireAuth>} />
-              <Route path="/app/report-card-design" element={<RequireAuth><ReportCardDesignPage /></RequireAuth>} />
-              <Route path="/app/fees" element={<RequireAuth><FeesLedgerPage /></RequireAuth>} />
-              <Route path="/app/payroll" element={<RequireAuth><PayrollPage /></RequireAuth>} />
-              <Route path="/app/roles" element={<RequireAuth><RolesAccessPage /></RequireAuth>} />
-              <Route path="/app/reports" element={<RequireAuth><ReportsHubPage /></RequireAuth>} />
-              <Route path="/app/settings" element={<RequireAuth><SchoolSettingsPage /></RequireAuth>} />
-              <Route path="/app/absences" element={<RequireAuth><AbsencesPage /></RequireAuth>} />
-              <Route path="/app/discipline" element={<RequireAuth><DisciplinePage /></RequireAuth>} />
-              <Route path="/app/revenue" element={<RequireAuth><SponsorRevenuePage /></RequireAuth>} />
+              <Route path="/app/overview" element={<RequireAuth allowedRoles={['principal', 'vp', 'dm', 'adm', 'secretary', 'accountant', 'sponsor', 'treasury']}><AdminOverviewPage /></RequireAuth>} />
+              <Route path="/app/staff" element={<RequireAuth allowedRoles={['principal', 'secretary']}><StaffPage /></RequireAuth>} />
+              <Route path="/app/students" element={<RequireAuth allowedRoles={['principal', 'vp', 'secretary']}><StudentsPage /></RequireAuth>} />
+              <Route path="/app/pay-rates" element={<RequireAuth allowedRoles={['principal']}><PayRatesPage /></RequireAuth>} />
+              <Route path="/app/teacher-periods" element={<RequireAuth allowedRoles={['principal', 'vp', 'dm', 'adm']}><TeacherPeriodsPage /></RequireAuth>} />
+              <Route path="/app/mark-sheets" element={<RequireAuth allowedRoles={['principal', 'vp']}><MarkSheetsPage /></RequireAuth>} />
+              <Route path="/app/report-cards" element={<RequireAuth allowedRoles={['principal', 'vp', 'dm']}><ReportCardsPage /></RequireAuth>} />
+              <Route path="/app/report-card-design" element={<RequireAuth allowedRoles={['principal', 'vp']}><ReportCardDesignPage /></RequireAuth>} />
+              <Route path="/app/fees" element={<RequireAuth allowedRoles={['principal', 'accountant']}><FeesLedgerPage /></RequireAuth>} />
+              <Route path="/app/payroll" element={<RequireAuth allowedRoles={['principal', 'accountant', 'treasury']}><PayrollPage /></RequireAuth>} />
+              <Route path="/app/roles" element={<RequireAuth allowedRoles={['principal']}><RolesAccessPage /></RequireAuth>} />
+              <Route path="/app/reports" element={<RequireAuth allowedRoles={['principal', 'vp', 'dm', 'adm', 'secretary', 'accountant', 'sponsor', 'treasury']}><ReportsHubPage /></RequireAuth>} />
+              <Route path="/app/settings" element={<RequireAuth allowedRoles={['principal']}><SchoolSettingsPage /></RequireAuth>} />
+              <Route path="/app/absences" element={<RequireAuth allowedRoles={['dm', 'adm', 'principal']}><AbsencesPage /></RequireAuth>} />
+              <Route path="/app/discipline" element={<RequireAuth allowedRoles={['dm', 'adm', 'principal']}><DisciplinePage /></RequireAuth>} />
+              <Route path="/app/revenue" element={<RequireAuth allowedRoles={['sponsor', 'treasury', 'platform', 'principal']}><SponsorRevenuePage /></RequireAuth>} />
 
               {/* Parent Portal */}
-              <Route path="/app/parent/fees" element={<RequireAuth><ParentPortalPage /></RequireAuth>} />
-              <Route path="/app/parent/children" element={<RequireAuth><ParentPortalPage /></RequireAuth>} />
-              <Route path="/app/parent/history" element={<RequireAuth><ParentPortalPage /></RequireAuth>} />
+              <Route path="/app/parent/fees" element={<RequireAuth allowedRoles={['parent']}><ParentPortalPage /></RequireAuth>} />
+              <Route path="/app/parent/children" element={<RequireAuth allowedRoles={['parent']}><ParentPortalPage /></RequireAuth>} />
+              <Route path="/app/parent/history" element={<RequireAuth allowedRoles={['parent']}><ParentPortalPage /></RequireAuth>} />
 
               {/* Shared Announcements Broadcasts */}
-              <Route path="/app/announcements" element={<RequireAuth><AnnouncementsPage /></RequireAuth>} />
+              <Route path="/app/announcements" element={<RequireAuth allowedRoles={['teacher', 'principal', 'vp', 'dm', 'adm', 'secretary', 'parent']}><AnnouncementsPage /></RequireAuth>} />
 
               {/* Platform Owner */}
-              <Route path="/platform" element={<RequireAuth><PlatformSchoolsPage /></RequireAuth>} />
+              <Route path="/platform" element={<RequireAuth allowedRoles={['platform']}><PlatformSchoolsPage /></RequireAuth>} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

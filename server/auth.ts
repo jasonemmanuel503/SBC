@@ -208,6 +208,36 @@ export function requireRole(allowed: ServerRoleKey[]) {
   };
 }
 
+export type PortalKey = 'teacher' | 'admin' | 'parent' | 'sponsor' | 'platform';
+
+export const PORTAL_DISPLAY_NAMES: Record<PortalKey, string> = {
+  teacher: 'Teacher portal',
+  admin: 'Administration portal',
+  parent: 'Parent & fees portal',
+  sponsor: 'Sponsors portal',
+  platform: 'Platform Owner portal',
+};
+
+export const PORTAL_ALLOWED_ROLES: Record<PortalKey, ServerRoleKey[]> = {
+  teacher: ['teacher'],
+  admin: ['principal', 'vp', 'dm', 'adm', 'secretary', 'accountant'],
+  parent: ['parent'],
+  sponsor: ['sponsor', 'treasury', 'platform', 'principal'],
+  platform: ['platform'],
+};
+
+export function isRoleAllowedInPortal(primaryRole: ServerRoleKey, portal: PortalKey): boolean {
+  return PORTAL_ALLOWED_ROLES[portal].includes(primaryRole);
+}
+
+export function getDefaultPortalForRole(primaryRole: ServerRoleKey): PortalKey {
+  if (primaryRole === 'parent') return 'parent';
+  if (primaryRole === 'sponsor' || primaryRole === 'treasury') return 'sponsor';
+  if (primaryRole === 'platform') return 'platform';
+  if (primaryRole === 'teacher') return 'teacher';
+  return 'admin';
+}
+
 // Track OTP activation challenges hashed in memory with short TTL and attempt limit.
 interface OtpChallenge {
   phoneDigits: string;

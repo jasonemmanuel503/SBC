@@ -1,13 +1,21 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { LuArrowLeft, LuArrowRight, LuHouse, LuLock, LuPhone } from 'react-icons/lu';
 import type { DemoAccount, RoleKey } from '@/types/domain';
-import { DEMO_ACCOUNTS, getHomePathForRole } from '@/lib/roleConfig';
+import {
+  DEMO_ACCOUNTS,
+  getDefaultPortalForRole,
+  getDemoAccountsForPortal,
+  getPortalHomePath,
+  isRoleAllowedInPortal,
+  normalizePortalKey,
+  PORTAL_LABELS,
+} from '@/lib/roleConfig';
 import { normalizeCmPhone, phoneDigits } from '@/lib/format';
 import { authService } from '@/services/authService';
 import { useAppStore } from '@/store/useAppStore';
-import { CampusBackdropSlider, type BackdropPortal } from '@/components/ui/CampusBackdropSlider';
+import { CampusBackdropSlider } from '@/components/ui/CampusBackdropSlider';
 import { Button } from '@/components/ui/primitives';
 import { Field, TextInput } from '@/components/ui/forms';
 
@@ -17,49 +25,53 @@ export function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const entry = params.get('entry') || 'teacher';
-  const { school, login } = useAppStore();
+  const portal = normalizePortalKey(params.get('entry'));
+  const { school, language, login } = useAppStore();
 
-  const defaultDemo =
-    entry === 'parent'
-      ? DEMO_ACCOUNTS.find((a) => a.role === 'parent')!
-      : entry === 'admin'
-      ? DEMO_ACCOUNTS.find((a) => a.role === 'principal')!
-      : entry === 'sponsor'
-      ? DEMO_ACCOUNTS.find((a) => a.role === 'sponsor')!
-      : entry === 'platform'
-      ? DEMO_ACCOUNTS.find((a) => a.role === 'platform')!
-      : DEMO_ACCOUNTS.find((a) => a.role === 'teacher')!;
+  const portalDemoAccounts = useMemo(() => getDemoAccountsForPortal(portal), [portal]);
+  const defaultDemo = portalDemoAccounts[0] ?? DEMO_ACCOUNTS[0];
 
   const [phone, setPhone] = useState(defaultDemo.phone);
   const [pin, setPin] = useState(defaultDemo.pin);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    setPhone(defaultDemo.phone);
+    setPin(defaultDemo.pin);
+    setError('');
+  }, [portal, defaultDemo.phone, defaultDemo.pin]);
+
   const heading =
-    entry === 'admin'
+    portal === 'admin'
       ? { title: t('auth.adminSignIn'), sub: t('auth.adminSignInSub') }
-      : entry === 'parent'
+      : portal === 'parent'
       ? { title: t('auth.parentSignIn'), sub: t('auth.parentSignInSub') }
-      : entry === 'sponsor'
+      : portal === 'sponsor'
       ? { title: t('auth.sponsorSignIn'), sub: t('auth.sponsorSignInSub') }
-      : entry === 'platform'
+      : portal === 'platform'
       ? { title: 'Platform Owner sign in', sub: 'Create and manage tenant schools across Cameroon.' }
       : { title: t('auth.teacherSignIn'), sub: t('auth.teacherSignInSub') };
 
   const [submitting, setSubmitting] = useState(false);
 
-  const performServerLogin = async (targetPhone: string, targetPin: string, fallbackRole?: RoleKey) => {
+  const performServerLogin = async (targetPhone: string, targetPin: string) => {
     setError('');
     setSubmitting(true);
     try {
-      const { token, session } = await authService.login(targetPhone, targetPin);
-      const activeRole =
-        fallbackRole && session.roles.includes(fallbackRole)
-          ? fallbackRole
-          : session.activeRole;
+      const { token, session } = await authService.login(targetPhone, targetPin, portal);
+      if (!isRoleAllowedInPortal(session.activeRole, portal)) {
+        const expectedPortal = getDefaultPortalForRole(session.activeRole);
+        const portalLabel = language === 'fr' ? PORTAL_LABELS[portal].fr : PORTAL_LABELS[portal].en;
+        const expectedLabel =
+          language === 'fr' ? PORTAL_LABELS[expectedPortal].fr : PORTAL_LABELS[expectedPortal].en;
+        setError(
+          `Access blocked: this account cannot sign in to the ${portalLabel}. Please use the ${expectedLabel}.`
+        );
+        return;
+      }
 
-      login({ ...session, activeRole, schoolId: school.id }, true, token ?? undefined);
-      navigate(getHomePathForRole(activeRole));
+      login({ ...session, schoolId: school.id }, true, token ?? undefined);
+      navigate(getPortalHomePath(session.activeRole, portal));
     } catch (err) {
       if (navigator.onLine) {
         setError(err instanceof Error ? err.message : t('auth.invalidLogin'));
@@ -69,8 +81,20 @@ export function LoginPage() {
       const digits = phoneDigits(targetPhone);
       const matched = DEMO_ACCOUNTS.find((a) => phoneDigits(a.phone) === digits && a.pin === targetPin.trim());
       if (matched && !navigator.onLine) {
+        if (!isRoleAllowedInPortal(matched.role, portal)) {
+          const expectedPortal = getDefaultPortalForRole(matched.role);
+          const portalLabel = language === 'fr' ? PORTAL_LABELS[portal].fr : PORTAL_LABELS[portal].en;
+          const expectedLabel =
+            language === 'fr' ? PORTAL_LABELS[expectedPortal].fr : PORTAL_LABELS[expectedPortal].en;
+          setError(
+            `Access blocked: this account cannot sign in to the ${portalLabel}. Please use the ${expectedLabel}.`
+          );
+          return;
+        }
         const roles: RoleKey[] =
-          matched.role === 'vp'
+          matched.role === 'principal'
+            ? ['principal', 'vp', 'teacher']
+            : matched.role === 'vp'
             ? ['vp', 'teacher']
             : matched.role === 'dm'
             ? ['dm', 'teacher']
@@ -96,7 +120,7 @@ export function LoginPage() {
           true,
           null
         );
-        navigate(getHomePathForRole(matched.role));
+        navigate(getPortalHomePath(matched.role, portal));
         return;
       }
       setError('Unable to reach sign-in server. Please try again.');
@@ -106,7 +130,9 @@ export function LoginPage() {
   };
 
   const signInAccount = (acc: DemoAccount) => {
-    void performServerLogin(acc.phone, acc.pin, acc.role);
+    setPhone(acc.phone);
+    setPin(acc.pin);
+    void performServerLogin(acc.phone, acc.pin);
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -116,16 +142,9 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen grid grid-cols-1 md:grid-cols-2 bg-white">
-      {/* Left desktop brand panel with auto-swiping school photography & reduced-opacity theme overlay */}
+      {/* Left desktop brand panel with auto-swiping portal-specific imagery & reduced-opacity theme overlay */}
       <div className="hidden md:flex relative overflow-hidden flex-col justify-between bg-[var(--hero-bg)] text-white p-10 lg:p-12">
-        <CampusBackdropSlider
-          portal={
-            (['teacher', 'admin', 'parent', 'sponsor', 'platform'].includes(entry)
-              ? entry
-              : 'teacher') as BackdropPortal
-          }
-          variant="split"
-        />
+        <CampusBackdropSlider portal={portal} variant="split" />
         <div className="relative z-10 flex items-center gap-3">
           <div className="w-10 h-10 rounded-[12px] bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center">
             <LuHouse size={20} />
@@ -192,20 +211,20 @@ export function LoginPage() {
 
           <button
             type="button"
-            onClick={() => navigate(`/activate?entry=${entry}`)}
+            onClick={() => navigate(`/activate?entry=${portal}`)}
             className="text-center text-xs font-bold text-[var(--p)] hover:underline cursor-pointer"
           >
             {t('auth.forgotActivate')}
           </button>
 
-          {/* Dev-only role switcher gated by VITE_DEMO */}
-          {DEMO_ENABLED && (
+          {/* Portal-scoped dev quick sign-in buttons gated by VITE_DEMO */}
+          {DEMO_ENABLED && portalDemoAccounts.length > 0 && (
             <div className="pt-4 mt-2 border-t border-[var(--line)]">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--mut)] mb-2.5">
                 {t('common.demoMode')}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {DEMO_ACCOUNTS.map((acc) => (
+                {portalDemoAccounts.map((acc) => (
                   <button
                     key={acc.id}
                     type="button"

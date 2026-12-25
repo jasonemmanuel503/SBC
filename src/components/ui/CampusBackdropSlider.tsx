@@ -4,6 +4,12 @@ import schoolLibraryImg from '@/assets/images/school_students_library_1798218967
 import schoolScienceImg from '@/assets/images/school_science_lab_1798218968473.jpg';
 import schoolCourtyardImg from '@/assets/images/school_campus_courtyard_1798218967963.jpg';
 import schoolParentImg from '@/assets/images/school_parent_meeting_1798218968297.jpg';
+import adminMeetingImg from '@/assets/images/admin_staff_meeting_1798219518620.jpg';
+import adminDeskImg from '@/assets/images/admin_office_desk_1798219517953.jpg';
+import adminPlanningImg from '@/assets/images/admin_principal_planning_1798219517907.jpg';
+import parentMobilePayImg from '@/assets/images/parent_mobile_payment_1798219518371.jpg';
+import parentLaptopPayImg from '@/assets/images/parent_laptop_payment_1798219519217.jpg';
+import parentCouplePayImg from '@/assets/images/parent_couple_online_fees_1798219519243.jpg';
 import { cn } from '@/lib/cn';
 
 export type BackdropPortal =
@@ -53,16 +59,52 @@ const SLIDE_BANK: Record<string, SlideItem> = {
     alt: 'Parents discussing student progress with the principal',
     positionClass: 'object-[center_25%]',
   },
+  adminMeeting: {
+    id: 'adminMeeting',
+    src: adminMeetingImg,
+    alt: 'School administration staff meeting around a conference table',
+    positionClass: 'object-[center_25%]',
+  },
+  adminDesk: {
+    id: 'adminDesk',
+    src: adminDeskImg,
+    alt: 'School administrative staff reviewing student enrollment files',
+    positionClass: 'object-[center_25%]',
+  },
+  adminPlanning: {
+    id: 'adminPlanning',
+    src: adminPlanningImg,
+    alt: 'Principal and school bursar reviewing operational plans',
+    positionClass: 'object-[center_20%]',
+  },
+  parentMobile: {
+    id: 'parentMobile',
+    src: parentMobilePayImg,
+    alt: 'Parent making a school fee payment with a smartphone',
+    positionClass: 'object-[center_25%]',
+  },
+  parentLaptop: {
+    id: 'parentLaptop',
+    src: parentLaptopPayImg,
+    alt: 'Parent completing an online tuition payment on a laptop and phone',
+    positionClass: 'object-[center_25%]',
+  },
+  parentCouple: {
+    id: 'parentCouple',
+    src: parentCouplePayImg,
+    alt: 'Parents confirming online school fee payment on laptop and phone',
+    positionClass: 'object-[center_25%]',
+  },
 };
 
 const PORTAL_ORDER: Record<BackdropPortal, Array<keyof typeof SLIDE_BANK>> = {
   landing: ['courtyard', 'teacher', 'library', 'science', 'parent'],
-  teacher: ['teacher', 'science', 'library', 'courtyard', 'parent'],
-  admin: ['courtyard', 'parent', 'teacher', 'library', 'science'],
-  parent: ['parent', 'courtyard', 'teacher', 'library', 'science'],
-  sponsor: ['library', 'courtyard', 'science', 'parent', 'teacher'],
-  platform: ['courtyard', 'library', 'science', 'teacher', 'parent'],
-  activate: ['library', 'teacher', 'courtyard', 'science', 'parent'],
+  teacher: ['teacher', 'science', 'library', 'courtyard'],
+  admin: ['adminMeeting', 'adminDesk', 'adminPlanning'],
+  parent: ['parentMobile', 'parentLaptop', 'parentCouple'],
+  sponsor: ['library', 'courtyard', 'science', 'parent'],
+  platform: ['adminPlanning', 'adminMeeting', 'courtyard', 'library'],
+  activate: ['library', 'teacher', 'courtyard', 'science'],
 };
 
 export function CampusBackdropSlider({

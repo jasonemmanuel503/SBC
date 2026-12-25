@@ -6,11 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
   clearFailedLogins,
+  getDefaultPortalForRole,
   getLoginLockRemainingMs,
+  isRoleAllowedInPortal,
   issueActivationCode,
   issueOtpChallenge,
   logAuthEvent,
   normalizeDigits,
+  PORTAL_DISPLAY_NAMES,
   recordFailedLogin,
   requireAuth,
   requireRole,
@@ -168,6 +171,7 @@ app.get('/api/integrations/status', requireAuth, (_req, res) => {
 const loginSchema = z.object({
   phone: z.string().min(6).max(32),
   pin: z.string().regex(/^\d{4,6}$/),
+  portal: z.enum(['teacher', 'admin', 'parent', 'sponsor', 'platform']).optional(),
 });
 
 app.post('/api/auth/login', (req, res) => {
@@ -195,8 +199,15 @@ app.post('/api/auth/login', (req, res) => {
     });
     return;
   }
+  if (parsed.data.portal && !isRoleAllowedInPortal(user.primaryRole, parsed.data.portal)) {
+    const targetPortal = getDefaultPortalForRole(user.primaryRole);
+    res.status(403).json({
+      error: `Access blocked: this account cannot sign in to the ${PORTAL_DISPLAY_NAMES[parsed.data.portal]}. Please use the ${PORTAL_DISPLAY_NAMES[targetPortal]}.`,
+    });
+    return;
+  }
   clearFailedLogins(digits);
-  logAuthEvent(user.userId, 'auth.login', user.code);
+  logAuthEvent(user.userId, 'auth.login', `${user.code}:${parsed.data.portal ?? 'direct'}`);
   const session = sanitizeUserForClient(user);
   const token = signToken({
     sub: user.userId,

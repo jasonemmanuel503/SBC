@@ -176,6 +176,48 @@ export const ROLE_MENUS: Record<RoleKey, NavItemConfig[]> = {
   ],
 };
 
+export type PortalKey = 'teacher' | 'admin' | 'parent' | 'sponsor' | 'platform';
+
+export const PORTAL_LABELS: Record<PortalKey, { en: string; fr: string }> = {
+  teacher: { en: 'Teacher portal', fr: 'Portail enseignant' },
+  admin: { en: 'Administration portal', fr: 'Portail administration' },
+  parent: { en: 'Parent & fees portal', fr: 'Portail parents et frais' },
+  sponsor: { en: 'Sponsors portal', fr: 'Portail promoteurs' },
+  platform: { en: 'Platform Owner portal', fr: 'Portail propriétaire plateforme' },
+};
+
+export const PORTAL_ALLOWED_ROLES: Record<PortalKey, RoleKey[]> = {
+  teacher: ['teacher'],
+  admin: ['principal', 'vp', 'dm', 'adm', 'secretary', 'accountant'],
+  parent: ['parent'],
+  sponsor: ['sponsor', 'treasury', 'platform', 'principal'],
+  platform: ['platform'],
+};
+
+export function normalizePortalKey(raw?: string | null): PortalKey {
+  if (raw === 'admin' || raw === 'parent' || raw === 'sponsor' || raw === 'platform' || raw === 'teacher') {
+    return raw;
+  }
+  return 'teacher';
+}
+
+export function isRoleAllowedInPortal(role: RoleKey, portal: PortalKey): boolean {
+  return PORTAL_ALLOWED_ROLES[portal].includes(role);
+}
+
+export function getDefaultPortalForRole(role: RoleKey): PortalKey {
+  if (role === 'parent') return 'parent';
+  if (role === 'sponsor' || role === 'treasury') return 'sponsor';
+  if (role === 'platform') return 'platform';
+  if (role === 'teacher') return 'teacher';
+  return 'admin';
+}
+
+export function getPortalHomePath(role: RoleKey, portal: PortalKey): string {
+  if (portal === 'sponsor') return '/app/revenue';
+  return getHomePathForRole(role);
+}
+
 export function getHomePathForRole(role: RoleKey): string {
   return ROLE_MENUS[role][0]?.path ?? '/app/overview';
 }
@@ -192,3 +234,10 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
   { id: 'd-parent', label: 'Parent', role: 'parent', userId: 'pa-01', name: 'Mme. Lawan Fatima', phone: '+237 6 75 88 99 00', pin: '5739', code: 'SBC-PA-0001', initials: 'LF' },
   { id: 'd-platform', label: 'Platform Owner', role: 'platform', userId: 'pl-01', name: 'Platform Admin', phone: '+237 6 90 00 00 01', pin: '918273', code: 'PLT-0001', initials: 'PA' },
 ];
+
+export function getDemoAccountsForPortal(portal: PortalKey): DemoAccount[] {
+  const allowed = PORTAL_ALLOWED_ROLES[portal];
+  return DEMO_ACCOUNTS.filter((acc) => allowed.includes(acc.role)).sort(
+    (a, b) => allowed.indexOf(a.role) - allowed.indexOf(b.role)
+  );
+}
