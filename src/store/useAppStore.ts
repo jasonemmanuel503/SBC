@@ -10,7 +10,11 @@ import type {
 } from '@/types/domain';
 import { db } from '@/services/mock/db';
 import { queueSyncMutation, saveCachedValue } from '@/lib/offlineDb';
-import i18n from '@/i18n';
+import i18n, {
+  persistLanguageChoice,
+  resolveInitialLanguage,
+  syncDocumentLang,
+} from '@/i18n';
 
 export const DEFAULT_ACADEMIC_POLICY: AcademicPolicyConfig = {
   gradeELabel: 'Fair',
@@ -76,6 +80,7 @@ interface AppState {
   setActiveSection: (section: SectionKey) => void;
   setPalette: (palette: PaletteKey) => void;
   setLanguage: (lang: LanguageCode) => void;
+  syncSystemLanguage: (lang: LanguageCode) => void;
   setSchool: (school: School) => void;
   toggleSidebar: () => void;
   setMobileDrawerOpen: (open: boolean) => void;
@@ -94,7 +99,7 @@ export const useAppStore = create<AppState>((set) => ({
   authToken: null,
   school: withDefaultPolicy(structuredClone(db.schools[0])),
   palette: db.schools[0].palette,
-  language: 'en',
+  language: resolveInitialLanguage(),
   sidebarCollapsed: false,
   mobileDrawerOpen: false,
   accountOverlayOpen: false,
@@ -182,6 +187,13 @@ export const useAppStore = create<AppState>((set) => ({
   },
 
   setLanguage: (language) => {
+    persistLanguageChoice(language);
+    void i18n.changeLanguage(language);
+    set({ language });
+  },
+
+  syncSystemLanguage: (language) => {
+    syncDocumentLang(language);
     void i18n.changeLanguage(language);
     set({ language });
   },

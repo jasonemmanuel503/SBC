@@ -43,7 +43,7 @@ export function ParentPortalPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const { session, showToast } = useAppStore();
+  const { session, language, setLanguage, showToast } = useAppStore();
 
   const view: 'fees' | 'children' | 'history' = location.pathname.includes('/children')
     ? 'children'
@@ -65,7 +65,7 @@ export function ParentPortalPage() {
   const [childResultsPublished, setChildResultsPublished] = useState(false);
   const [prefs, setPrefs] = useState<ParentPreferences>({
     parentId,
-    language: 'en',
+    language,
     whatsappOptOut: false,
     updatedAt: '',
   });
@@ -251,7 +251,7 @@ export function ParentPortalPage() {
     });
     setPrefs(next);
     if (patch.language) {
-      void i18n.changeLanguage(patch.language);
+      setLanguage(patch.language);
     }
     showToast(
       patch.whatsappOptOut !== undefined

@@ -7,6 +7,7 @@ import { PWAUpdatePrompt } from '@/components/ui/PWAUpdatePrompt';
 import { attachAndroidBackButton, syncNativeStatusBar } from '@/lib/nativeBridge';
 import { recordRouteView } from '@/lib/monitoring';
 import { getHomePathForRole, PALETTE_PRESETS } from '@/lib/roleConfig';
+import { detectDeviceLanguage, getSavedLanguageOverride } from '@/i18n';
 
 // Eager entry routes for instant first paint on low-end Android devices
 import { LandingPage } from '@/features/auth/LandingPage';
@@ -137,6 +138,17 @@ function AppLifecycleBridge() {
   const palette = useAppStore((s) => s.palette);
   const pushRoute = useAppStore((s) => s.pushRoute);
   const popPreviousRoute = useAppStore((s) => s.popPreviousRoute);
+  const syncSystemLanguage = useAppStore((s) => s.syncSystemLanguage);
+
+  useEffect(() => {
+    const handleLanguageChange = () => {
+      if (!getSavedLanguageOverride()) {
+        syncSystemLanguage(detectDeviceLanguage());
+      }
+    };
+    window.addEventListener('languagechange', handleLanguageChange);
+    return () => window.removeEventListener('languagechange', handleLanguageChange);
+  }, [syncSystemLanguage]);
 
   useEffect(() => {
     recordRouteView(location.pathname);
